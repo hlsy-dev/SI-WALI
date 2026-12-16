@@ -12,6 +12,12 @@
  *  v1.4: Login hanya email + sandi (Sign in with Google dihapus).
  *        Lupa sandi diajukan ke admin. Guru berperan ganda memilih
  *        peran aktif; daftar peran tetap diatur SUPER_ADMIN.
+ *  v1.5: Impor .xlsx/.csv (Pengguna, Kelas, Murid, Penugasan) dan
+ *        halaman Perwalian Kelas: Guru Wali memilih murid dampingan,
+ *        Wali Kelas melihat sebaran perwalian di kelasnya.
+ *  v1.5.1: Sidebar ringkas. Ganti Sandi dan Keluar menjadi ikon.
+ *        Pindah peran lewat ikon di samping label peran.
+ *        SUPER_ADMIN dapat membuka semua peran.
  *  Pasangan: index.html (v1.3) dan Code.gs v1.3.0 (backend)
  *
  *  Ringkasan alur
@@ -62,6 +68,7 @@
   var PAGE_TITLES = {
     dashboard: 'Dashboard',
     murid: 'Data Murid',
+    perwalian: 'Perwalian Kelas',
     jurnal: 'Jurnal Perwalian',
     pemantauan: 'Pemantauan 4 Aspek',
     kasus: 'Kasus & Penanganan',
@@ -75,6 +82,7 @@
   var PAGE_SUBTITLES = {
     dashboard: 'Ringkasan pendampingan dan agenda Anda.',
     murid: 'Data induk dan profil 24 field peserta didik.',
+    perwalian: 'Pilih murid dampingan dan lihat sebaran Guru Wali per kelas.',
     jurnal: 'Catatan kegiatan perwalian per semester.',
     pemantauan: 'Perkembangan akademik, kompetensi, keterampilan, dan karakter.',
     kasus: 'Kebutuhan pendampingan murid dan riwayat penanganannya.',
@@ -143,6 +151,8 @@
     kasus: { list: [], detail: null, reopenDetail: false },
     agenda: { list: [], kasusMap: {}, returnToKasus: '' },
     laporan: { rekap: null, current: null },
+    perwalian: { data: null, dipilih: {} },
+    impor: { rows: [], sandiBaru: [] },
     pengaturan: { users: [], pengajuan: [], penugasan: [], tanpaWali: [], configLoaded: false, muridAktif: [] }
   };
 
@@ -479,7 +489,7 @@
     document.title = namaAplikasi + ' · ' + namaSekolah;
     if (b.ALLOWED_DOMAIN) {
       var emailInput = byId('login-sandi-email');
-      if (emailInput) emailInput.placeholder = 'nama@guru.sma.' + b.ALLOWED_DOMAIN;
+      if (emailInput) emailInput.placeholder = 'nama@guru.smp.' + b.ALLOWED_DOMAIN;
     }
   }
 
@@ -911,6 +921,13 @@
       terapkanPeran(tersimpan);
       return Promise.resolve(tersimpan);
     }
+    // Admin yang hanya tercatat sebagai SUPER_ADMIN langsung masuk sebagai admin.
+    // Peran lain tetap bisa dibuka lewat ikon di samping label peran.
+    var tercatat = (State.user && State.user.peranTercatat) || [];
+    if (tercatat.length === 1 && daftar.indexOf(tercatat[0]) !== -1) {
+      terapkanPeran(tercatat[0]);
+      return Promise.resolve(tercatat[0]);
+    }
     return bukaPilihPeran();
   }
 
@@ -968,19 +985,56 @@
     });
   }
 
+  /** Ikon pindah peran tampil di samping label peran bila akun punya lebih dari satu peran. */
   function renderPeranSelect() {
     var daftar = semuaPeran();
     var ganda = daftar.length > 1;
-    ['sidebar-peran-select', 'mobile-peran-select'].forEach(function (id) {
-      var el = byId(id);
-      if (!el) return;
-      el.innerHTML = daftar.map(function (r) {
-        return '<option value="' + escapeHtml(r) + '">' + escapeHtml(ROLE_LABEL[r] || r) + '</option>';
-      }).join('');
-      el.value = State.peranAktif;
+    ['sidebar', 'mobile'].forEach(function (pfx) {
+      var list = byId(pfx + '-peran-list');
+      if (list) {
+        list.innerHTML = daftar.map(function (r) {
+          var aktif = r === State.peranAktif;
+          return '<button type="button" role="menuitemradio" aria-checked="' + aktif + '" data-peran="' + escapeHtml(r) + '" ' +
+            'class="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm ' +
+            (aktif ? 'bg-brand-50 font-medium text-brand-700' : 'text-slate-700 hover:bg-slate-100') + '">' +
+            '<span>' + escapeHtml(ROLE_LABEL[r] || r) + '</span>' + (aktif ? '<span aria-hidden="true">&#10003;</span>' : '') + '</button>';
+        }).join('');
+      }
+      var btn = byId(pfx + '-peran-button');
+      if (btn) {
+        btn.disabled = !ganda;
+        btn.title = ganda ? 'Klik untuk pindah peran' : '';
+        btn.classList.toggle('hover:text-brand-700', ganda);
+      }
+      toggle(pfx + '-peran-icon', ganda);
     });
-    toggle('sidebar-peran-wrapper', ganda);
-    toggle('mobile-peran-wrapper', ganda);
+    tutupMenuPeran();
+  }
+
+  function tutupMenuPeran() {
+    ['sidebar', 'mobile'].forEach(function (pfx) {
+      hide(pfx + '-peran-menu');
+      var btn = byId(pfx + '-peran-button');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function bukaTutupMenuPeran(pfx) {
+    var menu = byId(pfx + '-peran-menu');
+    if (!menu || semuaPeran().length < 2) return;
+    var buka = menu.classList.contains('hidden');
+    tutupMenuPeran();
+    if (buka) {
+      show(menu);
+      byId(pfx + '-peran-button').setAttribute('aria-expanded', 'true');
+    }
+  }
+
+  function onMenuPeranClick(e) {
+    var btn = e.target.closest('[data-peran]');
+    if (!btn) return;
+    tutupMenuPeran();
+    gantiPeran(btn.getAttribute('data-peran'));
   }
 
   /* Pengajuan lupa sandi (SUPER_ADMIN) */
@@ -1178,6 +1232,7 @@
         cacheBranding(me.branding);
       }
       State.user.semuaPeran = (me.user.semuaPeran || me.user.roles || []).slice();
+      State.user.peranTercatat = (me.user.roles || []).slice();
       State.pengajuanSandiMenunggu = Number(me.pengajuanSandiMenunggu) || 0;
       var langkah = Promise.resolve();
       if (me.user && me.user.wajibGantiSandi) {
@@ -1408,6 +1463,7 @@
     var loaders = {
       dashboard: loadDashboard,
       murid: loadMurid,
+      perwalian: loadPerwalian,
       jurnal: loadJurnal,
       pemantauan: loadPemantauan,
       kasus: loadKasus,
@@ -1443,7 +1499,8 @@
       'pengaturan-panel-identitas': loadConfig,
       'pengaturan-panel-pengguna': loadPengguna,
       'pengaturan-panel-akademik': renderAkademik,
-      'pengaturan-panel-penugasan': loadPenugasan
+      'pengaturan-panel-penugasan': loadPenugasan,
+      'pengaturan-panel-impor': resetImpor
     };
     if (handlers[panelId] && State.user) handlers[panelId]();
   }
@@ -2137,11 +2194,23 @@
   }
 
   function buildImportRows(text) {
-    var grid = parseCsv(text);
+    return barisMuridDariGrid(parseCsv(text));
+  }
+
+  /** Baris tabel (baris pertama = judul kolom) menjadi data murid. Kolom kelas dicocokkan ke nama kelas. */
+  function barisMuridDariGrid(grid) {
     if (grid.length < 2) return { rows: [], error: grid.length ? 'Tidak ada baris data di bawah judul kolom.' : '' };
     var known = {};
-    importColumns().concat(['rombelId']).forEach(function (k) { known[k.toLowerCase()] = k; });
-    var header = grid[0].map(function (h) { return known[String(h).trim().toLowerCase()] || ''; });
+    importColumns().forEach(function (k) { known[kunciKolom(k)] = k; });
+    var dipakai = {};
+    var header = grid[0].map(function (h) {
+      var k = kunciKolom(h);
+      if (k === 'namakelas') k = 'kelas';
+      var key = known[k] || (ALIAS_KOLOM[k] && known[kunciKolom(ALIAS_KOLOM[k])]) || '';
+      if (!key || dipakai[key]) return '';
+      dipakai[key] = true;
+      return key;
+    });
     if (header.indexOf('nis') === -1 || header.indexOf('nama') === -1) {
       return { rows: [], error: 'Kolom "nis" dan "nama" wajib ada pada baris judul.' };
     }
@@ -2161,6 +2230,7 @@
           return;
         }
         if (key === 'jenisKelamin' || key === 'status' || key === 'persetujuanOrtu' || key === 'golonganDarah') v = v.toUpperCase();
+        if (/^tanggal/i.test(key)) v = tanggalExcel(v);
         obj[key] = v;
       });
       return obj;
@@ -2230,6 +2300,590 @@
     }, function (err) {
       setBusy('murid-import-submit-button', false);
       showError('murid-import-error', err.message);
+    });
+  }
+
+  /* -------------------------------------------------------------------
+   * 16A. IMPOR DATA (v1.5): PENGGUNA, KELAS, MURID, PENUGASAN
+   *      Berkas .xlsx dibaca langsung di browser tanpa pustaka luar:
+   *      .xlsx adalah arsip ZIP berisi XML (ECMA-376 / ISO/IEC 29500).
+   *      Data dikirim bertahap agar tiap panggilan Apps Script singkat.
+   * ----------------------------------------------------------------- */
+
+  var IMPOR_JENIS = {
+    PENGGUNA: {
+      kolom: ['email', 'nama', 'nip', 'peran', 'sandi'],
+      wajib: ['email', 'nama', 'peran'],
+      contoh: [
+        ['budi@guru.sma.belajar.id', 'Budi Santoso, S.Pd.', '198701012010011001', 'GURU_WALI|WALI_KELAS', ''],
+        ['sari@guru.sma.belajar.id', 'Sari Dewi, S.Pd.', '', 'GURU_WALI|GURU_MAPEL', '']
+      ],
+      aksi: 'admin.user.importBatch',
+      ukuran: 20,
+      petunjuk: 'Satu baris satu guru. Kolom <b>peran</b> boleh lebih dari satu, pisahkan dengan tanda | . ' +
+        'Pilihan: SUPER_ADMIN, GURU_WALI, WALI_KELAS, GURU_BK, GURU_MAPEL, KEPALA_SEKOLAH. ' +
+        'Kolom <b>sandi</b> boleh kosong. Pengguna baru tanpa sandi diberi sandi acak, lalu Anda bisa mengunduh daftarnya. ' +
+        'Email yang sudah ada akan diperbarui. Sandinya tidak berubah bila kolom sandi kosong.'
+    },
+    KELAS: {
+      kolom: ['nama', 'tingkat', 'waliKelasEmail'],
+      wajib: ['nama'],
+      contoh: [['X-1', '10', 'budi@guru.sma.belajar.id'], ['X-2', '10', '']],
+      aksi: 'admin.rombel.importBatch',
+      ukuran: 100,
+      petunjuk: 'Kelas masuk ke tahun ajaran aktif. Nama kelas yang sudah ada akan diperbarui. ' +
+        '<b>waliKelasEmail</b> harus milik pengguna berperan WALI_KELAS. Impor pengguna lebih dulu.'
+    },
+    MURID: {
+      kolom: null,
+      wajib: ['nis', 'nama'],
+      contoh: null,
+      aksi: 'murid.importBatch',
+      ukuran: 100,
+      petunjuk: 'Satu baris satu murid. Kolom wajib: <b>nis</b> dan <b>nama</b>. Kolom <b>kelas</b> harus sama persis dengan nama kelas, misalnya X-1. ' +
+        'NIS yang sudah ada akan diperbarui. Kolom lain boleh kosong dan dilengkapi Guru Wali nanti. ' +
+        'Format kolom NIS dan NISN sebagai Teks di Excel agar angka nol di depan tidak hilang.'
+    },
+    PENUGASAN: {
+      kolom: ['guruWaliEmail', 'nis', 'kelas'],
+      wajib: ['guruWaliEmail'],
+      contoh: [['budi@guru.sma.belajar.id', '2026001', ''], ['sari@guru.sma.belajar.id', '', 'X-2']],
+      aksi: 'penugasan.importBatch',
+      ukuran: 100,
+      petunjuk: 'Opsional. Guru Wali juga bisa memilih murid sendiri di menu Perwalian Kelas. ' +
+        'Isi <b>nis</b> untuk satu murid, atau kosongkan nis dan isi <b>kelas</b> untuk semua murid di kelas itu. ' +
+        'Murid yang sudah punya Guru Wali lain tidak dipindah.'
+    }
+  };
+
+  /** Nama kolom alternatif yang sering dipakai di berkas sekolah. */
+  var ALIAS_KOLOM = {
+    emailguruwali: 'guruWaliEmail', guruwali: 'guruWaliEmail', emailwalikelas: 'waliKelasEmail', walikelas: 'waliKelasEmail',
+    role: 'peran', roles: 'peran', jabatan: 'peran', password: 'sandi', katasandi: 'sandi',
+    namalengkap: 'nama', namakelas: 'nama', namamurid: 'nama', namasiswa: 'nama', namaguru: 'nama',
+    rombel: 'kelas', kelasrombel: 'kelas', lp: 'jenisKelamin', jk: 'jenisKelamin'
+  };
+
+  function kunciKolom(teks) {
+    return String(teks || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  function kolomImpor(jenis) {
+    return jenis === 'MURID' ? importColumns() : IMPOR_JENIS[jenis].kolom;
+  }
+
+  /** Nilai tanggal Excel (angka seri) menjadi YYYY-MM-DD. Nilai lain dibiarkan. */
+  function tanggalExcel(v) {
+    var s = String(v || '').trim();
+    if (/^\d{5}(\.\d+)?$/.test(s)) {
+      var n = Math.floor(Number(s));
+      if (n > 10000 && n < 80000) {
+        var d = new Date(Date.UTC(1899, 11, 30) + n * 86400000);
+        return d.toISOString().slice(0, 10);
+      }
+    }
+    var m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+    if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+    return s;
+  }
+
+  /* --- Pembaca .xlsx tanpa pustaka luar --- */
+
+  function u16(b, i) { return b[i] | (b[i + 1] << 8); }
+  function u32(b, i) { return (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0; }
+
+  /** Daftar isi arsip ZIP dari central directory. */
+  function bacaZip(bytes) {
+    var eocd = -1;
+    for (var i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i--) {
+      if (u32(bytes, i) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('Berkas bukan .xlsx yang valid.');
+    var jumlah = u16(bytes, eocd + 10);
+    var pos = u32(bytes, eocd + 16);
+    var isi = {};
+    for (var k = 0; k < jumlah; k++) {
+      if (u32(bytes, pos) !== 0x02014b50) throw new Error('Struktur .xlsx rusak.');
+      var metode = u16(bytes, pos + 10);
+      var ukuran = u32(bytes, pos + 20);
+      var nLen = u16(bytes, pos + 28);
+      var eLen = u16(bytes, pos + 30);
+      var cLen = u16(bytes, pos + 32);
+      var lokal = u32(bytes, pos + 42);
+      var nama = new TextDecoder('utf-8').decode(bytes.subarray(pos + 46, pos + 46 + nLen));
+      isi[nama] = { metode: metode, ukuran: ukuran, lokal: lokal };
+      pos += 46 + nLen + eLen + cLen;
+    }
+    return isi;
+  }
+
+  function ambilBerkasZip(bytes, entri) {
+    var p = entri.lokal;
+    if (u32(bytes, p) !== 0x04034b50) return Promise.reject(new Error('Struktur .xlsx rusak.'));
+    var mulai = p + 30 + u16(bytes, p + 26) + u16(bytes, p + 28);
+    var data = bytes.subarray(mulai, mulai + entri.ukuran);
+    if (entri.metode === 0) return Promise.resolve(new TextDecoder('utf-8').decode(data));
+    if (entri.metode !== 8) return Promise.reject(new Error('Kompresi .xlsx tidak dikenal.'));
+    if (typeof window.DecompressionStream === 'undefined') {
+      return Promise.reject(new Error('Browser ini belum bisa membaca .xlsx. Simpan berkas sebagai CSV, lalu unggah lagi.'));
+    }
+    var ds = new window.DecompressionStream('deflate-raw');
+    var writer = ds.writable.getWriter();
+    writer.write(data);
+    writer.close();
+    var reader = ds.readable.getReader();
+    var potongan = [];
+    var total = 0;
+    function baca() {
+      return reader.read().then(function (r) {
+        if (r.done) {
+          var out = new Uint8Array(total);
+          var o = 0;
+          potongan.forEach(function (c) { out.set(c, o); o += c.length; });
+          return new TextDecoder('utf-8').decode(out);
+        }
+        potongan.push(r.value);
+        total += r.value.length;
+        return baca();
+      });
+    }
+    return baca();
+  }
+
+  function xmlDoc(teks) {
+    return new DOMParser().parseFromString(teks, 'application/xml');
+  }
+
+  function byTag(node, nama) {
+    return Array.prototype.slice.call(node.getElementsByTagName(nama));
+  }
+
+  function indeksKolomExcel(ref) {
+    var huruf = String(ref || '').replace(/[0-9]/g, '');
+    var n = 0;
+    for (var i = 0; i < huruf.length; i++) n = n * 26 + (huruf.charCodeAt(i) - 64);
+    return n - 1;
+  }
+
+  /** Membaca sheet pertama .xlsx menjadi array baris (array teks). */
+  function bacaXlsx(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var isi;
+    try { isi = bacaZip(bytes); } catch (e) { return Promise.reject(e); }
+    if (!isi['xl/workbook.xml']) return Promise.reject(new Error('Berkas bukan .xlsx yang valid.'));
+    var ambil = function (nama) { return isi[nama] ? ambilBerkasZip(bytes, isi[nama]) : Promise.resolve(''); };
+    return Promise.all([ambil('xl/workbook.xml'), ambil('xl/_rels/workbook.xml.rels'), ambil('xl/sharedStrings.xml')]).then(function (hasil) {
+      var wb = xmlDoc(hasil[0]);
+      var sheet = byTag(wb, 'sheet')[0];
+      var target = 'xl/worksheets/sheet1.xml';
+      if (sheet && hasil[1]) {
+        var rid = sheet.getAttribute('r:id') || sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+        byTag(xmlDoc(hasil[1]), 'Relationship').forEach(function (rel) {
+          if (rel.getAttribute('Id') === rid) {
+            var t = rel.getAttribute('Target') || '';
+            target = t.charAt(0) === '/' ? t.slice(1) : 'xl/' + t.replace(/^\.\//, '');
+          }
+        });
+      }
+      var shared = hasil[2] ? byTag(xmlDoc(hasil[2]), 'si').map(function (si) {
+        return byTag(si, 't').map(function (t) { return t.textContent; }).join('');
+      }) : [];
+      if (!isi[target]) throw new Error('Sheet pertama tidak ditemukan di berkas.');
+      return ambilBerkasZip(bytes, isi[target]).then(function (xml) {
+        var grid = [];
+        byTag(xmlDoc(xml), 'row').forEach(function (row) {
+          var cells = [];
+          byTag(row, 'c').forEach(function (c, urut) {
+            var idx = c.getAttribute('r') ? indeksKolomExcel(c.getAttribute('r')) : urut;
+            var tipe = c.getAttribute('t') || '';
+            var v = byTag(c, 'v')[0];
+            var nilai = '';
+            if (tipe === 's') nilai = shared[Number(v ? v.textContent : -1)] || '';
+            else if (tipe === 'inlineStr') nilai = byTag(c, 't').map(function (t) { return t.textContent; }).join('');
+            else if (tipe === 'b') nilai = v && v.textContent === '1' ? 'TRUE' : 'FALSE';
+            else nilai = v ? v.textContent : '';
+            while (cells.length < idx) cells.push('');
+            cells[idx] = nilai;
+          });
+          grid.push(cells);
+        });
+        return grid.filter(function (r) { return r.some(function (x) { return String(x).trim() !== ''; }); });
+      });
+    });
+  }
+
+  /* --- Alur impor --- */
+
+  function jenisImpor() {
+    return getValue('impor-jenis') || 'PENGGUNA';
+  }
+
+  function resetImpor() {
+    State.impor.rows = [];
+    var f = byId('impor-file');
+    if (f) f.value = '';
+    hide('impor-preview-wrapper');
+    hide('impor-result');
+    hide('impor-progress');
+    hide('impor-sandi-download-button');
+    clearError('impor-error');
+    var btn = byId('impor-submit-button');
+    if (btn) btn.disabled = true;
+    var pet = byId('impor-petunjuk');
+    if (pet) {
+      var jenis = jenisImpor();
+      pet.innerHTML = IMPOR_JENIS[jenis].petunjuk + '<br><span class="text-xs text-slate-500">Kolom: ' +
+        escapeHtml(kolomImpor(jenis).join(', ')) + '. Wajib: ' + escapeHtml(IMPOR_JENIS[jenis].wajib.join(', ')) + '.</span>';
+    }
+  }
+
+  function unduhCsv(namaFile, baris) {
+    var csv = baris.map(function (r) {
+      return r.map(function (v) {
+        var t = String(v === null || v === undefined ? '' : v);
+        return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+      }).join(';');
+    }).join('\r\n') + '\r\n';
+    var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = namaFile;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  }
+
+  function unduhTemplatImpor() {
+    var jenis = jenisImpor();
+    if (jenis === 'MURID') {
+      var cols = importColumns();
+      var sample = { nis: '2026001', nama: 'Nama Murid', jenisKelamin: 'L', tanggalLahir: '2010-05-17', kelas: 'X-1', status: 'AKTIF', persetujuanOrtu: 'BELUM' };
+      unduhCsv('templat-impor-murid.csv', [cols, cols.map(function (c) { return sample[c] || ''; })]);
+      return;
+    }
+    var def = IMPOR_JENIS[jenis];
+    unduhCsv('templat-impor-' + jenis.toLowerCase() + '.csv', [def.kolom].concat(def.contoh));
+  }
+
+  /** Grid berkas menjadi objek sesuai kolom jenis impor. */
+  function barisImporDariGrid(jenis, grid) {
+    if (jenis === 'MURID') return barisMuridDariGrid(grid);
+    if (grid.length < 2) return { rows: [], error: grid.length ? 'Tidak ada baris data di bawah judul kolom.' : 'Berkas kosong.' };
+    var def = IMPOR_JENIS[jenis];
+    var peta = {};
+    def.kolom.forEach(function (k) { peta[kunciKolom(k)] = k; });
+    var dipakai = {};
+    var header = grid[0].map(function (h) {
+      var k = kunciKolom(h);
+      var key = peta[k] || (ALIAS_KOLOM[k] && def.kolom.indexOf(ALIAS_KOLOM[k]) !== -1 ? ALIAS_KOLOM[k] : '');
+      if (!key || dipakai[key]) return '';
+      dipakai[key] = true;
+      return key;
+    });
+    var hilang = def.wajib.filter(function (k) { return header.indexOf(k) === -1; });
+    if (hilang.length) return { rows: [], error: 'Kolom wajib tidak ada di baris judul: ' + hilang.join(', ') + '. Unduh templat untuk contoh.' };
+    var rows = grid.slice(1).map(function (cells) {
+      var obj = {};
+      header.forEach(function (key, idx) {
+        if (!key) return;
+        var v = String(cells[idx] === undefined ? '' : cells[idx]).trim();
+        if (/email/i.test(key)) v = v.toLowerCase();
+        obj[key] = v;
+      });
+      return obj;
+    });
+    var kosong = [];
+    rows.forEach(function (r, i) {
+      if (def.wajib.some(function (k) { return k !== 'nis' && !r[k]; })) kosong.push(i + 2);
+    });
+    return { rows: rows, error: kosong.length ? 'Baris ' + kosong.slice(0, 10).join(', ') + (kosong.length > 10 ? ', dan lainnya' : '') + ' belum lengkap. Baris itu akan dilaporkan gagal.' : '' };
+  }
+
+  function tampilPratinjauImpor(jenis, rows) {
+    var kolom = kolomImpor(jenis).filter(function (k) { return rows.some(function (r) { return r[k]; }); });
+    if (jenis === 'MURID' && rows.some(function (r) { return r.rombelId; })) kolom.push('rombelId');
+    kolom = kolom.filter(function (k) { return k !== 'sandi'; });
+    setText('impor-preview', rows.length + ' baris siap diimpor. Pratinjau 5 baris pertama:');
+    byId('impor-preview-head').innerHTML = '<tr>' + kolom.map(function (k) {
+      return '<th class="px-2 py-1 font-semibold">' + escapeHtml(k === 'rombelId' ? 'kelas (cocok)' : k) + '</th>';
+    }).join('') + '</tr>';
+    var namaKelas = {};
+    (State.master ? State.master.rombel : []).forEach(function (r) { namaKelas[r.id] = r.nama; });
+    byId('impor-preview-body').innerHTML = rows.slice(0, 5).map(function (r) {
+      return '<tr>' + kolom.map(function (k) {
+        var v = k === 'rombelId' ? (namaKelas[r.rombelId] || '') : r[k];
+        return '<td class="px-2 py-1">' + escapeHtml(v || '') + '</td>';
+      }).join('') + '</tr>';
+    }).join('');
+    show('impor-preview-wrapper');
+  }
+
+  function onImporFileChange(e) {
+    var f = e.target.files && e.target.files[0];
+    State.impor.rows = [];
+    hide('impor-result');
+    hide('impor-sandi-download-button');
+    hide('impor-preview-wrapper');
+    clearError('impor-error');
+    byId('impor-submit-button').disabled = true;
+    if (!f) return;
+    var jenis = jenisImpor();
+    var xlsx = /\.xlsx$/i.test(f.name);
+    if (!xlsx && !/\.csv$/i.test(f.name)) {
+      showError('impor-error', 'Gunakan berkas .xlsx atau .csv.');
+      return;
+    }
+    if (f.size > 5 * 1024 * 1024) {
+      showError('impor-error', 'Berkas terlalu besar (maksimum 5 MB).');
+      return;
+    }
+    // Daftar kelas terbaru diperlukan untuk mencocokkan kolom kelas murid.
+    var siapMaster = jenis === 'MURID' ? refreshMaster().catch(function () { return null; }) : Promise.resolve();
+    var reader = new FileReader();
+    var bacaGrid = new Promise(function (resolve, reject) {
+      reader.onload = function () {
+        if (xlsx) bacaXlsx(reader.result).then(resolve, reject);
+        else resolve(parseCsv(String(reader.result || '')));
+      };
+      reader.onerror = function () { reject(new Error('Berkas gagal dibaca.')); };
+      if (xlsx) reader.readAsArrayBuffer(f); else reader.readAsText(f, 'utf-8');
+    });
+    Promise.all([bacaGrid, siapMaster]).then(function (hasil) {
+      var res = barisImporDariGrid(jenis, hasil[0]);
+      State.impor.rows = res.rows;
+      if (res.error) showError('impor-error', res.error);
+      if (!res.rows.length) return;
+      tampilPratinjauImpor(jenis, res.rows);
+      byId('impor-submit-button').disabled = false;
+    }).catch(function (err) {
+      showError('impor-error', err.message || 'Berkas gagal dibaca.');
+    });
+  }
+
+  function submitImpor() {
+    var jenis = jenisImpor();
+    var def = IMPOR_JENIS[jenis];
+    var rows = State.impor.rows;
+    if (!rows.length) {
+      showError('impor-error', 'Pilih berkas lebih dulu.');
+      return;
+    }
+    clearError('impor-error');
+    hide('impor-result');
+    hide('impor-sandi-download-button');
+    State.impor.sandiBaru = [];
+    var total = { berhasil: 0, gagal: [], info: [], muridDitambah: 0 };
+    var potongan = [];
+    for (var i = 0; i < rows.length; i += def.ukuran) potongan.push({ mulai: i, rows: rows.slice(i, i + def.ukuran) });
+    setBusy('impor-submit-button', true, 'Mengimpor...');
+    byId('impor-jenis').disabled = true;
+    show('impor-progress');
+    var langkah = Promise.resolve();
+    potongan.forEach(function (pt) {
+      langkah = langkah.then(function () {
+        setText('impor-progress', 'Mengimpor baris ' + (pt.mulai + 1) + '–' + (pt.mulai + pt.rows.length) + ' dari ' + rows.length + '...');
+        return api(def.aksi, { rows: pt.rows }).then(function (h) {
+          total.berhasil += h.berhasil || 0;
+          total.muridDitambah += h.muridDitambah || 0;
+          (h.gagal || []).forEach(function (g) {
+            total.gagal.push({ baris: pt.mulai + Number(g.baris) + 1, kunci: g.kunci || g.nis || '', pesan: g.pesan });
+          });
+          (h.info || []).forEach(function (t) { total.info.push(t); });
+          (h.sandiBaru || []).forEach(function (x) { State.impor.sandiBaru.push(x); });
+        });
+      });
+    });
+    langkah.then(function () {
+      selesaiImpor(jenis, total);
+    }, function (err) {
+      selesaiImpor(jenis, total);
+      showError('impor-error', 'Impor berhenti: ' + (err.message || 'kesalahan server') + '. Baris sebelumnya sudah tersimpan. Impor ulang aman: data yang sama akan diperbarui.');
+    });
+  }
+
+  function selesaiImpor(jenis, total) {
+    setBusy('impor-submit-button', false);
+    byId('impor-jenis').disabled = false;
+    hide('impor-progress');
+    var html = '<p class="font-medium text-emerald-700">' + total.berhasil + ' baris berhasil.' +
+      (jenis === 'PENUGASAN' ? ' ' + total.muridDitambah + ' murid ditambahkan ke Guru Wali.' : '') + '</p>';
+    if (total.info.length) {
+      html += '<ul class="mt-2 list-disc space-y-0.5 pl-5 text-xs text-slate-600">' + total.info.map(function (t) { return '<li>' + escapeHtml(t) + '</li>'; }).join('') + '</ul>';
+    }
+    if (total.gagal.length) {
+      html += '<p class="mt-2 font-medium text-red-700">' + total.gagal.length + ' baris gagal (nomor baris sesuai berkas):</p>' +
+        '<ul class="mt-1 max-h-48 list-disc space-y-0.5 overflow-y-auto pl-5 text-xs">' + total.gagal.map(function (g) {
+          return '<li>Baris ' + escapeHtml(g.baris) + (g.kunci ? ' (' + escapeHtml(g.kunci) + ')' : '') + ': ' + escapeHtml(g.pesan) + '</li>';
+        }).join('') + '</ul>';
+    }
+    if (State.impor.sandiBaru.length) {
+      html += '<p class="mt-2 font-medium text-amber-800">' + State.impor.sandiBaru.length +
+        ' pengguna baru diberi sandi acak. Unduh daftarnya sekarang. Daftar ini tidak bisa diunduh ulang.</p>';
+      show('impor-sandi-download-button');
+    }
+    var box = byId('impor-result');
+    box.innerHTML = html;
+    show(box);
+    toast('Impor selesai: ' + total.berhasil + ' berhasil, ' + total.gagal.length + ' gagal.', total.gagal.length ? 'info' : 'success');
+    if (jenis === 'PENGGUNA' || jenis === 'KELAS' || jenis === 'PENUGASAN') refreshMaster().catch(function () {});
+  }
+
+  function unduhDaftarSandi() {
+    if (!State.impor.sandiBaru.length) return;
+    unduhCsv('sandi-sementara-siwali.csv', [['nama', 'email', 'sandi sementara']].concat(State.impor.sandiBaru.map(function (x) {
+      return [x.nama, x.email, x.sandi];
+    })));
+    toast('Bagikan sandi secara pribadi. Hapus berkas ini setelah semua guru masuk.', 'info');
+  }
+
+  /* -------------------------------------------------------------------
+   * 16B. PERWALIAN KELAS (v1.5)
+   *      Guru Wali memilih murid dampingan dari daftar per kelas.
+   *      Murid yang sudah punya Guru Wali tidak bisa dipilih.
+   *      Wali Kelas melihat sebaran Guru Wali di kelasnya.
+   * ----------------------------------------------------------------- */
+
+  function loadPerwalian() {
+    var info = byId('perwalian-info');
+    if (info) {
+      info.textContent = hasRole('GURU_WALI')
+        ? 'Centang murid yang Anda dampingi, lalu klik "Jadikan Dampingan Saya". Murid yang sudah punya Guru Wali tidak bisa dipilih.'
+        : hasRole('WALI_KELAS')
+          ? 'Sebaran Guru Wali untuk murid di kelas Anda.'
+          : 'Sebaran Guru Wali per kelas.';
+    }
+    State.perwalian.dipilih = {};
+    apiSafe('perwalian.kelas', { rombelId: getValue('perwalian-filter-rombel') }, 'Memuat perwalian...').then(function (data) {
+      State.perwalian.data = data;
+      var sel = byId('perwalian-filter-rombel');
+      if (sel) {
+        sel.innerHTML = data.rombel.map(function (r) {
+          return '<option value="' + escapeHtml(r.id) + '">' + escapeHtml(r.nama) + '</option>';
+        }).join('') || '<option value="">Belum ada kelas</option>';
+        sel.value = data.rombelId || '';
+      }
+      renderPerwalian();
+    }).catch(function () {});
+  }
+
+  function renderPerwalian() {
+    var data = State.perwalian.data;
+    if (!data) return;
+    var boleh = !!data.bolehPilih;
+    var rk = data.ringkasan;
+    setText('perwalian-summary-total', String(rk.total));
+    setText('perwalian-summary-terdampingi', String(rk.terdampingi));
+    setText('perwalian-summary-belum', String(rk.belum));
+    var wk = byId('perwalian-wali-kelas');
+    if (wk) wk.textContent = data.rombelNama ? '· ' + data.rombelNama + (data.waliKelasNama ? ' · Wali Kelas: ' + data.waliKelasNama : '') : '';
+    var sebaran = byId('perwalian-sebaran-list');
+    if (sebaran) {
+      sebaran.innerHTML = rk.perGuru.map(function (g) {
+        return '<li class="badge ' + (g.saya ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700') + '">' +
+          escapeHtml(g.nama) + ': ' + g.jumlah + ' murid</li>';
+      }).join('') + (rk.belum ? '<li class="badge bg-amber-100 text-amber-800">Belum punya Guru Wali: ' + rk.belum + ' murid</li>' : '');
+    }
+    toggle('perwalian-sebaran-empty', !rk.perGuru.length && !rk.belum);
+    toggle('perwalian-pilih-bar', boleh, 'flex');
+    var head = byId('perwalian-head-pilih');
+    if (head) head.style.display = boleh ? '' : 'none';
+
+    var status = getValue('perwalian-filter-status');
+    var q = getValue('perwalian-filter-search').toLowerCase();
+    var list = data.murid.filter(function (m) {
+      if (status === 'BELUM' && m.guruWaliNama) return false;
+      if (status === 'SAYA' && !m.milikSaya) return false;
+      if (status === 'LAIN' && (!m.guruWaliNama || m.milikSaya)) return false;
+      return !q || (m.nama + ' ' + m.nis).toLowerCase().indexOf(q) !== -1;
+    });
+    var tbody = byId('perwalian-table-body');
+    tbody.innerHTML = list.map(function (m) {
+      var bebas = !m.guruWaliNama;
+      var kolomPilih = boleh
+        ? '<td class="px-4 py-3"><input type="checkbox" class="h-4 w-4 rounded border-slate-300" data-perwalian-murid="' + escapeHtml(m.id) + '"' +
+          (bebas ? (State.perwalian.dipilih[m.id] ? ' checked' : '') : ' disabled' + (m.milikSaya ? ' checked' : '')) +
+          ' aria-label="Pilih ' + escapeHtml(m.nama) + '"></td>'
+        : '';
+      var guru = m.milikSaya
+        ? '<span class="badge bg-emerald-100 text-emerald-800">Dampingan Anda</span>'
+        : bebas
+          ? '<span class="badge bg-amber-100 text-amber-800">Belum ada</span>'
+          : '<span class="text-slate-600">Di bawah perwalian <b>' + escapeHtml(m.guruWaliNama) + '</b></span>';
+      var aksi = m.bisaDilepas
+        ? '<button type="button" class="btn-secondary btn-sm" data-action="perwalian-lepas" data-id="' + escapeHtml(m.id) + '">Lepas</button>'
+        : '';
+      return '<tr class="' + (!bebas && !m.milikSaya && boleh ? 'bg-slate-50 text-slate-500' : 'hover:bg-slate-50') + '">' + kolomPilih +
+        '<td class="px-4 py-3 text-sm">' + escapeHtml(m.nis || '-') + '</td>' +
+        '<td class="px-4 py-3 text-sm font-medium">' + escapeHtml(m.nama) + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + escapeHtml(m.jenisKelamin || '-') + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + guru + '</td>' +
+        '<td class="whitespace-nowrap px-4 py-3 text-right text-sm">' + aksi + '</td></tr>';
+    }).join('');
+    toggle('perwalian-empty-state', !list.length);
+    updatePerwalianPilih();
+  }
+
+  function updatePerwalianPilih() {
+    var n = Object.keys(State.perwalian.dipilih).filter(function (k) { return State.perwalian.dipilih[k]; }).length;
+    var btn = byId('perwalian-pilih-button');
+    if (btn) {
+      btn.textContent = 'Jadikan Dampingan Saya (' + n + ')';
+      btn.disabled = n === 0;
+    }
+    var data = State.perwalian.data;
+    var bebas = data ? data.murid.filter(function (m) { return !m.guruWaliNama; }) : [];
+    var semua = byId('perwalian-pilih-semua');
+    if (semua) {
+      semua.disabled = !bebas.length;
+      semua.checked = bebas.length > 0 && bebas.every(function (m) { return State.perwalian.dipilih[m.id]; });
+    }
+  }
+
+  function onPerwalianTableChange(e) {
+    var id = e.target.getAttribute('data-perwalian-murid');
+    if (!id || e.target.disabled) return;
+    State.perwalian.dipilih[id] = e.target.checked;
+    updatePerwalianPilih();
+  }
+
+  function onPerwalianPilihSemua(e) {
+    var data = State.perwalian.data;
+    if (!data) return;
+    data.murid.forEach(function (m) { if (!m.guruWaliNama) State.perwalian.dipilih[m.id] = e.target.checked; });
+    renderPerwalian();
+  }
+
+  function submitPerwalianPilih() {
+    var ids = Object.keys(State.perwalian.dipilih).filter(function (k) { return State.perwalian.dipilih[k]; });
+    if (!ids.length) return;
+    setBusy('perwalian-pilih-button', true, 'Menyimpan...');
+    api('perwalian.pilih', { muridIds: ids }).then(function (h) {
+      setBusy('perwalian-pilih-button', false);
+      if (h.dipilih) toast(h.dipilih + ' murid menjadi dampingan Anda.', 'success');
+      if (h.ditolak.length) {
+        toast(h.ditolak.length + ' murid tidak bisa dipilih: ' + h.ditolak.map(function (d) { return d.nama + ' (' + d.alasan + ')'; }).join('; '), 'error');
+      }
+      refreshDampingan().catch(function () {});
+      loadPerwalian();
+    }, function (err) {
+      setBusy('perwalian-pilih-button', false);
+      toast(err.message, 'error');
+    });
+  }
+
+  function lepasPerwalian(muridId) {
+    var data = State.perwalian.data;
+    var m = data ? data.murid.filter(function (x) { return x.id === muridId; })[0] : null;
+    confirmDialog('Lepas Murid', 'Lepaskan ' + (m ? m.nama : 'murid ini') + ' dari daftar dampingan Anda?', 'Lepas').then(function (ya) {
+      if (!ya) return;
+      apiSafe('perwalian.lepas', { muridId: muridId }, 'Menyimpan...').then(function () {
+        toast('Murid dilepas dari dampingan Anda.', 'success');
+        State.muridDampingan = State.muridDampingan.filter(function (x) { return x.id !== muridId; });
+        refreshDampingan().catch(function () {});
+        loadPerwalian();
+      }).catch(function () {});
     });
   }
 
@@ -4169,7 +4823,7 @@
       var cb = byId('pengguna-form-role-' + r);
       if (cb) cb.checked = roles.indexOf(r) !== -1;
     });
-    if (!u && State.branding && State.branding.ALLOWED_DOMAIN) emailEl.placeholder = 'nama@guru.sma.' + State.branding.ALLOWED_DOMAIN;
+    if (!u && State.branding && State.branding.ALLOWED_DOMAIN) emailEl.placeholder = 'nama@guru.smp.' + State.branding.ALLOWED_DOMAIN;
     setValue('pengguna-form-sandi', '');
     var diriSendiri = !!(u && State.user && u.email === State.user.email);
     var sandiInput = byId('pengguna-form-sandi');
@@ -4216,7 +4870,7 @@
     var domain = State.branding && String(State.branding.ALLOWED_DOMAIN || '').toLowerCase();
     var host = payload.email.split('@')[1] || '';
     if (domain && host !== domain && host.slice(-(domain.length + 1)) !== '.' + domain) {
-      showError('pengguna-form-error', 'Email harus berdomain @' + domain + ' atau subdomainnya, misalnya @guru.sma.' + domain + '.');
+      showError('pengguna-form-error', 'Email harus berdomain @' + domain + ' atau subdomainnya, misalnya @guru.smp.' + domain + '.');
       return;
     }
     if (!penggunaLama && !sandiBaru) {
@@ -4779,6 +5433,7 @@
     'laporan-open': openLaporanEditor,
     'pengguna-edit': openPenggunaForm,
     'pengajuan-reset': openResetSandi,
+    'perwalian-lepas': lepasPerwalian,
     'pengajuan-tolak': tolakPengajuanSandi,
     'ta-edit': openTaForm,
     'rombel-edit': openRombelForm,
@@ -4842,6 +5497,7 @@
       closeModal(open[open.length - 1].id);
       return;
     }
+    tutupMenuPeran();
     if (byId('mobile-drawer') && !byId('mobile-drawer').classList.contains('hidden')) closeDrawer();
   }
 
@@ -4880,8 +5536,13 @@
     on('lupa-sandi-form', 'submit', submitLupaSandi);
     on('pilih-peran-list', 'click', onPilihPeranClick);
     on('pilih-peran-logout-button', 'click', logout);
-    on('sidebar-peran-select', 'change', function () { gantiPeran(getValue('sidebar-peran-select')); });
-    on('mobile-peran-select', 'change', function () { gantiPeran(getValue('mobile-peran-select')); });
+    on('sidebar-peran-button', 'click', function (e) { e.stopPropagation(); bukaTutupMenuPeran('sidebar'); });
+    on('mobile-peran-button', 'click', function (e) { e.stopPropagation(); bukaTutupMenuPeran('mobile'); });
+    on('sidebar-peran-list', 'click', onMenuPeranClick);
+    on('mobile-peran-list', 'click', onMenuPeranClick);
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('#sidebar-peran-menu, #mobile-peran-menu')) tutupMenuPeran();
+    });
     on('sidebar-ganti-sandi-button', 'click', function () { openGantiSandi(false); });
     on('mobile-ganti-sandi-button', 'click', function () { closeDrawer(); openGantiSandi(false); });
     on('ganti-sandi-form', 'submit', submitGantiSandi);
@@ -4928,6 +5589,22 @@
     on('murid-import-file', 'change', onImportFileChange);
     on('murid-import-textarea', 'input', debounce(refreshImportPreview, 400));
     on('murid-import-submit-button', 'click', submitMuridImport);
+
+    // Perwalian Kelas (v1.5)
+    on('perwalian-filter-rombel', 'change', loadPerwalian);
+    on('perwalian-filter-status', 'change', renderPerwalian);
+    on('perwalian-filter-search', 'input', debounce(renderPerwalian, 250));
+    on('perwalian-refresh-button', 'click', loadPerwalian);
+    on('perwalian-table-body', 'change', onPerwalianTableChange);
+    on('perwalian-pilih-semua', 'change', onPerwalianPilihSemua);
+    on('perwalian-pilih-button', 'click', submitPerwalianPilih);
+
+    // Impor data (v1.5)
+    on('impor-jenis', 'change', resetImpor);
+    on('impor-template-button', 'click', unduhTemplatImpor);
+    on('impor-file', 'change', onImporFileChange);
+    on('impor-submit-button', 'click', submitImpor);
+    on('impor-sandi-download-button', 'click', unduhDaftarSandi);
 
     // Jurnal Perwalian
     ['jurnal-filter-semester', 'jurnal-filter-jenis', 'jurnal-filter-murid', 'jurnal-filter-guru-wali'].forEach(function (id) {
