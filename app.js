@@ -479,7 +479,7 @@
     document.title = namaAplikasi + ' · ' + namaSekolah;
     if (b.ALLOWED_DOMAIN) {
       var emailInput = byId('login-sandi-email');
-      if (emailInput) emailInput.placeholder = 'nama@guru.smp.' + b.ALLOWED_DOMAIN;
+      if (emailInput) emailInput.placeholder = 'nama@guru.sma.' + b.ALLOWED_DOMAIN;
     }
   }
 
