@@ -18,6 +18,9 @@
  *  v1.5.1: Sidebar ringkas. Ganti Sandi dan Keluar menjadi ikon.
  *        Pindah peran lewat ikon di samping label peran.
  *        SUPER_ADMIN dapat membuka semua peran.
+ *  v1.6: Jurnal Tugas Siswa. Guru Wali memberi tugas harian dan
+ *        mencentang murid yang sudah mengerjakan. Murid yang belum
+ *        mengerjakan ditembuskan ke Wali Kelas untuk ditindaklanjuti.
  *  Pasangan: index.html (v1.3) dan Code.gs v1.3.0 (backend)
  *
  *  Ringkasan alur
@@ -69,6 +72,7 @@
     dashboard: 'Dashboard',
     murid: 'Data Murid',
     perwalian: 'Perwalian Kelas',
+    tugas: 'Jurnal Tugas Siswa',
     jurnal: 'Jurnal Perwalian',
     pemantauan: 'Pemantauan 4 Aspek',
     kasus: 'Kasus & Penanganan',
@@ -83,6 +87,7 @@
     dashboard: 'Ringkasan pendampingan dan agenda Anda.',
     murid: 'Data induk dan profil 24 field peserta didik.',
     perwalian: 'Pilih murid dampingan dan lihat sebaran Guru Wali per kelas.',
+    tugas: 'Tugas harian murid dampingan, centang hasil kerja, dan tembusan ke Wali Kelas.',
     jurnal: 'Catatan kegiatan perwalian per semester.',
     pemantauan: 'Perkembangan akademik, kompetensi, keterampilan, dan karakter.',
     kasus: 'Kebutuhan pendampingan murid dan riwayat penanganannya.',
@@ -96,7 +101,7 @@
   var DASHBOARD_CARD_KEYS = [
     'muridDampingan', 'kasusTerbuka', 'rujukanBerjalan', 'koordinasiTerbuka', 'koordinasiMasuk',
     'rujukanBaru', 'rujukanDitangani', 'muridAktif', 'muridTanpaWali', 'guruWaliAktif',
-    'kasusTerbukaSekolah', 'kegiatanSemesterIni', 'rujukanSekolah', 'penggunaAktif'
+    'kasusTerbukaSekolah', 'kegiatanSemesterIni', 'rujukanSekolah', 'penggunaAktif', 'tembusanTugas'
   ];
 
   var CONFIG_KEYS = [
@@ -152,6 +157,7 @@
     agenda: { list: [], kasusMap: {}, returnToKasus: '' },
     laporan: { rekap: null, current: null },
     perwalian: { data: null, dipilih: {} },
+    tugas: { hari: null, centang: {}, rekap: null, riwayat: [], tembusan: null },
     impor: { rows: [], sandiBaru: [] },
     pengaturan: { users: [], pengajuan: [], penugasan: [], tanpaWali: [], configLoaded: false, muridAktif: [] }
   };
@@ -1169,6 +1175,16 @@
       document.body.classList.remove('overflow-hidden');
       State.reloginWaiters.forEach(function (w) { w.reject(ApiError('AUTH', 'Anda telah keluar.')); });
       State.reloginWaiters = [];
+      // v1.6: data tugas pengguna sebelumnya tidak boleh terbawa ke akun berikutnya.
+      State.tugas = { hari: null, centang: {}, rekap: null, riwayat: [], tembusan: null };
+      ['tugas-tanggal', 'tugas-rekap-dari', 'tugas-rekap-sampai', 'tugas-wk-dari', 'tugas-wk-sampai'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      ['tugas-cek-table-body', 'tugas-rekap-table-body', 'tugas-riwayat-table-body', 'tugas-wk-table-body'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.innerHTML = '';
+      });
       location.hash = '';
       showLoginScreen();
     };
@@ -1464,6 +1480,7 @@
       dashboard: loadDashboard,
       murid: loadMurid,
       perwalian: loadPerwalian,
+      tugas: loadTugas,
       jurnal: loadJurnal,
       pemantauan: loadPemantauan,
       kasus: loadKasus,
@@ -1500,7 +1517,9 @@
       'pengaturan-panel-pengguna': loadPengguna,
       'pengaturan-panel-akademik': renderAkademik,
       'pengaturan-panel-penugasan': loadPenugasan,
-      'pengaturan-panel-impor': resetImpor
+      'pengaturan-panel-impor': resetImpor,
+      'tugas-panel-harian': loadTugasHari,
+      'tugas-panel-rekap': loadTugasRekap
     };
     if (handlers[panelId] && State.user) handlers[panelId]();
   }
@@ -2884,6 +2903,393 @@
         refreshDampingan().catch(function () {});
         loadPerwalian();
       }).catch(function () {});
+    });
+  }
+
+  /* -------------------------------------------------------------------
+   * 16C. JURNAL TUGAS SISWA (v1.6)
+   *      Guru Wali memberi satu tugas per hari untuk semua murid dampingan,
+   *      lalu mencentang murid yang sudah mengerjakan. Murid yang tidak
+   *      dicentang ditembuskan ke Wali Kelas. Wali Kelas mencatat tindak
+   *      lanjut. Rekap per murid diunduh sebagai PDF berkop.
+   * ----------------------------------------------------------------- */
+
+  function geserTanggal(iso, hari) {
+    var p = String(iso || todayStr()).split('-');
+    var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    d.setDate(d.getDate() + hari);
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
+  function namaHari(iso) {
+    var p = String(iso || '').split('-');
+    if (p.length !== 3) return '';
+    var hari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    return hari[new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay()];
+  }
+
+  function teksTindakLanjut(list) {
+    if (!list || !list.length) return '<span class="text-slate-400">Belum ada</span>';
+    return '<ul class="space-y-1">' + list.map(function (t) {
+      return '<li><span class="badge bg-emerald-100 text-emerald-800">' + escapeHtml(t.tindakan) + '</span>' +
+        (t.catatan ? ' <span class="text-slate-600">' + escapeHtml(t.catatan) + '</span>' : '') +
+        '<span class="block text-xs text-slate-400">' + escapeHtml(t.olehNama) + ' · ' + escapeHtml(formatWaktu(t.pada)) + '</span></li>';
+    }).join('') + '</ul>';
+  }
+
+  function loadTugas() {
+    if (hasRole('GURU_WALI')) {
+      if (!getValue('tugas-tanggal')) setValue('tugas-tanggal', todayStr());
+      var rekapAktif = byId('tugas-panel-rekap') && !byId('tugas-panel-rekap').classList.contains('hidden');
+      if (rekapAktif) loadTugasRekap(); else loadTugasHari();
+    } else {
+      loadTugasTembusan();
+    }
+  }
+
+  /* --- Guru Wali: tugas harian --- */
+
+  function loadTugasHari() {
+    var tanggal = getValue('tugas-tanggal') || todayStr();
+    clearError('tugas-form-error');
+    return apiSafe('tugas.hari', { tanggal: tanggal }, 'Memuat tugas...').then(function (data) {
+      State.tugas.hari = data;
+      renderTugasHari();
+    }).catch(function () {});
+  }
+
+  function renderTugasHari() {
+    var data = State.tugas.hari;
+    if (!data) return;
+    var t = data.tugas;
+    var label = namaHari(data.tanggal) + ', ' + formatTanggal(data.tanggal) +
+      (data.tanggal === data.hariIni ? ' (hari ini)' : (data.tanggal > data.hariIni ? ' (akan datang)' : ''));
+    var lbl = byId('tugas-tanggal-label');
+    if (lbl) lbl.textContent = label;
+    var title = byId('tugas-form-title');
+    if (title) title.textContent = t ? 'Tugas ' + label : 'Buat Tugas untuk ' + label;
+    var jenis = byId('tugas-form-jenis');
+    jenis.innerHTML = data.jenis.map(function (j) {
+      return '<option value="' + escapeHtml(j.kode) + '">' + escapeHtml(j.label) + '</option>';
+    }).join('');
+    setValue('tugas-form-id', t ? t.id : '');
+    jenis.value = t ? t.jenis : data.jenis[0].kode;
+    setValue('tugas-form-judul', t ? t.judul : '');
+    setValue('tugas-form-uraian', t ? t.uraian : '');
+    var save = byId('tugas-form-save-button');
+    if (save) save.textContent = t ? 'Simpan Perubahan' : 'Simpan Tugas';
+    toggle('tugas-form-hapus-button', !!t);
+
+    State.tugas.centang = {};
+    toggle('tugas-cek-card', !!t);
+    toggle('tugas-cek-empty', !t);
+    if (!t) return;
+    data.murid.forEach(function (m) { State.tugas.centang[m.id] = m.status === 'SUDAH'; });
+    var info = byId('tugas-cek-info');
+    if (!data.bolehCek) {
+      info.textContent = 'Centang hasil kerja bisa diisi mulai ' + formatTanggal(data.tanggal) + '.';
+      show(info);
+    } else if (!data.murid.length) {
+      info.textContent = 'Belum ada murid dampingan. Pilih murid di menu Perwalian Kelas.';
+      show(info);
+    } else {
+      hide(info);
+    }
+    var nonaktif = !data.bolehCek;
+    byId('tugas-cek-table-body').innerHTML = data.murid.map(function (m) {
+      var badge = m.status === 'SUDAH' ? '<span class="badge bg-emerald-100 text-emerald-800">Sudah</span>'
+        : (m.status === 'BELUM' ? '<span class="badge bg-red-100 text-red-700">Belum</span>' : '');
+      return '<tr class="hover:bg-slate-50">' +
+        '<td class="px-4 py-3"><input type="checkbox" class="h-5 w-5 rounded border-slate-300 text-brand-600" data-tugas-murid="' + escapeHtml(m.id) + '"' +
+        (m.status === 'SUDAH' ? ' checked' : '') + (nonaktif ? ' disabled' : '') + ' aria-label="' + escapeHtml(m.nama) + ' sudah mengerjakan"></td>' +
+        '<td class="px-4 py-3 text-sm"><span class="font-medium">' + escapeHtml(m.nama) + '</span> ' + badge +
+        '<span class="block text-xs text-slate-500">NIS ' + escapeHtml(m.nis || '-') + '</span></td>' +
+        '<td class="px-4 py-3 text-sm">' + escapeHtml(m.rombelNama) + '</td>' +
+        '<td class="px-4 py-3"><input type="text" maxlength="500" class="form-input py-1.5 text-sm" data-tugas-catatan="' + escapeHtml(m.id) + '" value="' +
+        escapeHtml(m.catatan) + '" placeholder="Misal: sakit, izin"' + (nonaktif ? ' disabled' : '') + '></td>' +
+        '<td class="px-4 py-3 text-sm">' + (m.status === 'BELUM' ? teksTindakLanjut(m.tindakLanjut) : '<span class="text-slate-400">-</span>') + '</td></tr>';
+    }).join('');
+    byId('tugas-cek-save-button').disabled = nonaktif || !data.murid.length;
+    byId('tugas-cek-semua-button').disabled = nonaktif;
+    byId('tugas-cek-kosongkan-button').disabled = nonaktif;
+    updateTugasRingkasan();
+  }
+
+  function updateTugasRingkasan() {
+    var data = State.tugas.hari;
+    if (!data || !data.tugas) return;
+    var total = data.murid.length;
+    var dicentang = data.murid.filter(function (m) { return State.tugas.centang[m.id]; }).length;
+    var teks = 'Dicentang ' + dicentang + ' dari ' + total + ' murid.';
+    if (data.tugas.dicekPada) {
+      teks += ' Tersimpan ' + formatWaktu(data.tugas.dicekPada) + ': ' + data.tugas.sudah + ' sudah, ' + data.tugas.belum + ' belum.';
+    } else {
+      teks += ' Centang belum disimpan.';
+    }
+    setText('tugas-cek-ringkasan', teks);
+  }
+
+  function gantiTanggalTugas(iso) {
+    setValue('tugas-tanggal', iso);
+    loadTugasHari();
+  }
+
+  function submitTugas(e) {
+    e.preventDefault();
+    clearError('tugas-form-error');
+    var payload = {
+      id: getValue('tugas-form-id'),
+      tanggal: getValue('tugas-tanggal') || todayStr(),
+      jenis: getValue('tugas-form-jenis'),
+      judul: getValue('tugas-form-judul'),
+      uraian: getValue('tugas-form-uraian')
+    };
+    if (payload.jenis === 'LAINNYA' && !payload.judul) {
+      showError('tugas-form-error', 'Tulis nama tugas untuk jenis "Tugas Lainnya".');
+      return;
+    }
+    setBusy('tugas-form-save-button', true, 'Menyimpan...');
+    api('tugas.simpan', payload).then(function (res) {
+      setBusy('tugas-form-save-button', false);
+      toast(res.baru ? 'Tugas tersimpan. Sekarang centang murid yang sudah mengerjakan.' : 'Perubahan tugas tersimpan.', 'success');
+      loadTugasHari();
+    }, function (err) {
+      setBusy('tugas-form-save-button', false);
+      showError('tugas-form-error', err.message);
+    });
+  }
+
+  function hapusTugas() {
+    var data = State.tugas.hari;
+    if (!data || !data.tugas) return;
+    confirmDialog('Hapus Tugas', 'Hapus tugas "' + data.tugas.judul + '" beserta centangnya?', 'Hapus').then(function (ya) {
+      if (!ya) return;
+      apiSafe('tugas.hapus', { tugasId: data.tugas.id }, 'Menghapus...').then(function () {
+        toast('Tugas dihapus.', 'success');
+        loadTugasHari();
+      }).catch(function () {});
+    });
+  }
+
+  function onTugasCekChange(e) {
+    var id = e.target.getAttribute('data-tugas-murid');
+    if (!id) return;
+    State.tugas.centang[id] = e.target.checked;
+    updateTugasRingkasan();
+  }
+
+  function setSemuaCentang(nilai) {
+    document.querySelectorAll('#tugas-cek-table-body [data-tugas-murid]').forEach(function (cb) {
+      if (cb.disabled) return;
+      cb.checked = nilai;
+      State.tugas.centang[cb.getAttribute('data-tugas-murid')] = nilai;
+    });
+    updateTugasRingkasan();
+  }
+
+  function simpanCentangTugas() {
+    var data = State.tugas.hari;
+    if (!data || !data.tugas) return;
+    var sudah = [];
+    var catatan = {};
+    data.murid.forEach(function (m) {
+      if (State.tugas.centang[m.id]) sudah.push(m.id);
+    });
+    document.querySelectorAll('#tugas-cek-table-body [data-tugas-catatan]').forEach(function (inp) {
+      var v = inp.value.trim();
+      if (v) catatan[inp.getAttribute('data-tugas-catatan')] = v;
+    });
+    var belum = data.murid.length - sudah.length;
+    var kirim = function () {
+      setBusy('tugas-cek-save-button', true, 'Menyimpan...');
+      api('tugas.cek', { tugasId: data.tugas.id, sudah: sudah, catatan: catatan }).then(function (res) {
+        setBusy('tugas-cek-save-button', false);
+        toast('Centang tersimpan: ' + res.sudah + ' sudah, ' + res.belum + ' belum.' +
+          (res.belum ? ' Tembusan terkirim ke ' + res.waliKelasDitembusi + ' wali kelas.' : ''), 'success');
+        loadTugasHari();
+      }, function (err) {
+        setBusy('tugas-cek-save-button', false);
+        toast(err.message, 'error');
+      });
+    };
+    if (!belum) { kirim(); return; }
+    confirmDialog('Simpan Centang', belum + ' murid belum mengerjakan. Nama mereka akan ditembuskan ke Wali Kelas masing-masing. Lanjutkan?', 'Simpan').then(function (ya) {
+      if (ya) kirim();
+    });
+  }
+
+  /* --- Guru Wali: rekap per murid --- */
+
+  function loadTugasRekap() {
+    var payload = { dari: getValue('tugas-rekap-dari'), sampai: getValue('tugas-rekap-sampai') };
+    if (payload.dari && payload.sampai && payload.dari > payload.sampai) {
+      toast('Tanggal "Dari" harus sebelum tanggal "Sampai".', 'error');
+      return Promise.resolve();
+    }
+    globalLoading(true, 'Memuat rekap...');
+    return Promise.all([api('tugas.rekap', payload), api('tugas.riwayat', payload)]).then(function (hasil) {
+      globalLoading(false);
+      State.tugas.rekap = hasil[0];
+      State.tugas.riwayat = hasil[1];
+      renderTugasRekap();
+    }, function (err) {
+      globalLoading(false);
+      toast(err.message, 'error');
+    });
+  }
+
+  function renderTugasRekap() {
+    var rekap = State.tugas.rekap;
+    if (!rekap) return;
+    var periode = rekap.dari || rekap.sampai
+      ? 'Periode ' + (rekap.dari ? formatTanggal(rekap.dari) : 'awal') + ' s.d. ' + (rekap.sampai ? formatTanggal(rekap.sampai) : 'sekarang')
+      : 'Semester ' + rekap.semester + ' (semester aktif)';
+    setText('tugas-rekap-periode', periode + ' · ' + rekap.jumlahTugas + ' tugas sudah dicentang. Kosongkan tanggal untuk melihat semester aktif.');
+    var hanyaBelum = byId('tugas-rekap-hanya-belum').checked;
+    var list = rekap.murid.filter(function (m) { return !hanyaBelum || m.belum > 0; });
+    byId('tugas-rekap-table-body').innerHTML = list.map(function (m) {
+      var tanggal = m.belumList.map(function (b) {
+        return '<span class="mb-1 mr-1 inline-block rounded bg-red-50 px-1.5 py-0.5 text-xs text-red-700" title="' + escapeHtml(b.jenisLabel + ': ' + b.judul) + '">' +
+          escapeHtml(formatTanggal(b.tanggal)) + (b.tindakLanjut.length ? ' &#10003;' : '') + '</span>';
+      }).join('') || '<span class="text-slate-400">-</span>';
+      var persen = m.persen === null ? '-' : m.persen + '%';
+      return '<tr class="hover:bg-slate-50">' +
+        '<td class="px-4 py-3 text-sm"><span class="font-medium">' + escapeHtml(m.nama) + '</span>' +
+        '<span class="block text-xs text-slate-500">NIS ' + escapeHtml(m.nis || '-') + ' · ' + escapeHtml(m.rombelNama) + '</span></td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + m.total + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm text-emerald-700">' + m.sudah + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm font-semibold ' + (m.belum ? 'text-red-700' : 'text-slate-500') + '">' + m.belum + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + persen + '</td>' +
+        '<td class="max-w-xs px-4 py-3">' + tanggal + '</td>' +
+        '<td class="whitespace-nowrap px-4 py-3 text-right"><button type="button" class="btn-secondary btn-sm" data-action="tugas-rekap-pdf" data-id="' +
+        escapeHtml(m.id) + '"' + (m.total ? '' : ' disabled') + '>Unduh PDF</button></td></tr>';
+    }).join('');
+    toggle('tugas-rekap-empty', !list.length);
+    var riwayat = State.tugas.riwayat || [];
+    byId('tugas-riwayat-table-body').innerHTML = riwayat.map(function (t) {
+      return '<tr class="hover:bg-slate-50">' +
+        '<td class="whitespace-nowrap px-4 py-3 text-sm">' + escapeHtml(namaHari(t.tanggal) + ', ' + formatTanggal(t.tanggal)) + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + escapeHtml(t.jenisLabel) + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + escapeHtml(t.judul) + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + (t.dicek ? t.sudah : '-') + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + (t.dicek ? t.belum : '<span class="badge bg-amber-100 text-amber-800">Belum dicentang</span>') + '</td>' +
+        '<td class="px-4 py-3 text-right"><button type="button" class="btn-secondary btn-sm" data-action="tugas-buka" data-id="' + escapeHtml(t.tanggal) + '">Buka</button></td></tr>';
+    }).join('');
+    toggle('tugas-riwayat-empty', !riwayat.length);
+  }
+
+  function unduhRekapTugas(muridId) {
+    generatePdf({
+      jenis: 'REKAP_TUGAS', muridId: muridId,
+      dari: getValue('tugas-rekap-dari'), sampai: getValue('tugas-rekap-sampai')
+    }, 'Rekap tugas').catch(function () {});
+  }
+
+  function bukaTugasTanggal(tanggal) {
+    setValue('tugas-tanggal', tanggal);
+    activateTabById('tugas-tab-harian'); // memuat tugas tanggal itu
+  }
+
+  /* --- Wali Kelas / Kepala Sekolah: tembusan --- */
+
+  function loadTugasTembusan() {
+    var payload = {
+      rombelId: getValue('tugas-wk-rombel'), status: getValue('tugas-wk-status'),
+      dari: getValue('tugas-wk-dari'), sampai: getValue('tugas-wk-sampai')
+    };
+    return apiSafe('tugas.tembusan', payload, 'Memuat tembusan...').then(function (data) {
+      State.tugas.tembusan = data;
+      var sel = byId('tugas-wk-rombel');
+      if (sel) {
+        var pilih = data.rombelId || '';
+        sel.innerHTML = '<option value="">Semua kelas' + (hasRole('WALI_KELAS') ? ' saya' : '') + '</option>' + data.rombel.map(function (r) {
+          return '<option value="' + escapeHtml(r.id) + '">' + escapeHtml(r.nama) + '</option>';
+        }).join('');
+        sel.value = pilih;
+      }
+      renderTugasTembusan();
+    }).catch(function () {});
+  }
+
+  function renderTugasTembusan() {
+    var data = State.tugas.tembusan;
+    if (!data) return;
+    setText('tugas-wk-summary-total', String(data.ringkasan.total));
+    setText('tugas-wk-summary-belum', String(data.ringkasan.belumDitindak));
+    setText('tugas-wk-summary-sudah', String(data.ringkasan.sudahDitindak));
+    var info = byId('tugas-wk-info');
+    if (info) {
+      info.textContent = !data.rombel.length
+        ? 'Anda belum tercatat sebagai Wali Kelas di kelas mana pun pada tahun ajaran aktif.'
+        : data.bolehTindak
+          ? 'Tembusan dari Guru Wali untuk murid kelas Anda yang belum mengerjakan tugas. Klik "Tindak Lanjut" untuk mencatat tindakan Anda.'
+          : 'Tembusan dari Guru Wali untuk murid yang belum mengerjakan tugas harian (hanya baca).';
+    }
+    byId('tugas-wk-table-body').innerHTML = data.items.map(function (it) {
+      var aksi = data.bolehTindak
+        ? '<button type="button" class="' + (it.tindakLanjut.length ? 'btn-secondary' : 'btn-primary') + ' btn-sm" data-action="tugas-tindak-lanjut" data-id="' +
+          escapeHtml(it.tugasId + '|' + it.muridId) + '">' + (it.tindakLanjut.length ? 'Tambah' : 'Tindak Lanjut') + '</button>'
+        : '';
+      return '<tr class="hover:bg-slate-50">' +
+        '<td class="whitespace-nowrap px-4 py-3 text-sm">' + escapeHtml(namaHari(it.tanggal) + ', ' + formatTanggal(it.tanggal)) + '</td>' +
+        '<td class="px-4 py-3 text-sm"><span class="font-medium">' + escapeHtml(it.muridNama) + '</span>' +
+        '<span class="block text-xs text-slate-500">' + escapeHtml(it.rombelNama) + ' · NIS ' + escapeHtml(it.nis || '-') + '</span></td>' +
+        '<td class="px-4 py-3 text-sm"><span class="badge bg-slate-100 text-slate-700">' + escapeHtml(it.jenisLabel) + '</span> ' + escapeHtml(it.judul) + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + escapeHtml(it.guruWaliNama) +
+        (it.catatanGuruWali ? '<span class="block text-xs text-slate-500">Catatan: ' + escapeHtml(it.catatanGuruWali) + '</span>' : '') + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + teksTindakLanjut(it.tindakLanjut) + '</td>' +
+        '<td class="whitespace-nowrap px-4 py-3 text-right">' + aksi + '</td></tr>';
+    }).join('');
+    toggle('tugas-wk-empty', !data.items.length);
+  }
+
+  function openTindakLanjutTugas(kunci) {
+    var data = State.tugas.tembusan;
+    if (!data) return;
+    var bagian = String(kunci).split('|');
+    var it = data.items.filter(function (x) { return x.tugasId === bagian[0] && x.muridId === bagian[1]; })[0];
+    if (!it) return;
+    setValue('tugas-tl-tugas-id', it.tugasId);
+    setValue('tugas-tl-murid-id', it.muridId);
+    byId('tugas-tl-info').innerHTML = '<b>' + escapeHtml(it.muridNama) + '</b> (' + escapeHtml(it.rombelNama) + ') belum mengerjakan tugas ' +
+      escapeHtml(it.jenisLabel) + ': "' + escapeHtml(it.judul) + '" pada ' + escapeHtml(formatTanggal(it.tanggal)) + '.' +
+      '<span class="block text-xs text-slate-500">Dilaporkan oleh ' + escapeHtml(it.guruWaliNama) +
+      (it.catatanGuruWali ? '. Catatan: ' + escapeHtml(it.catatanGuruWali) : '') + '.</span>';
+    var riwayat = byId('tugas-tl-riwayat');
+    if (it.tindakLanjut.length) {
+      riwayat.innerHTML = '<p class="form-label">Tindak lanjut sebelumnya</p>' + teksTindakLanjut(it.tindakLanjut);
+      show(riwayat);
+    } else {
+      hide(riwayat);
+    }
+    byId('tugas-tl-tindakan').innerHTML = data.tindakan.map(function (t) {
+      return '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + '</option>';
+    }).join('');
+    setValue('tugas-tl-catatan', '');
+    clearError('tugas-tl-error');
+    openModal('modal-tugas-tl');
+  }
+
+  function submitTindakLanjutTugas(e) {
+    e.preventDefault();
+    clearError('tugas-tl-error');
+    var payload = {
+      tugasId: getValue('tugas-tl-tugas-id'), muridId: getValue('tugas-tl-murid-id'),
+      tindakan: getValue('tugas-tl-tindakan'), catatan: getValue('tugas-tl-catatan')
+    };
+    if (payload.tindakan === 'Lainnya' && !payload.catatan) {
+      showError('tugas-tl-error', 'Tulis catatan untuk tindak lanjut "Lainnya".');
+      return;
+    }
+    setBusy('tugas-tl-save-button', true, 'Menyimpan...');
+    api('tugas.tindakLanjut', payload).then(function () {
+      setBusy('tugas-tl-save-button', false);
+      closeModal('modal-tugas-tl');
+      toast('Tindak lanjut tersimpan. Guru Wali dapat melihatnya.', 'success');
+      loadTugasTembusan();
+    }, function (err) {
+      setBusy('tugas-tl-save-button', false);
+      showError('tugas-tl-error', err.message);
     });
   }
 
@@ -5434,6 +5840,9 @@
     'pengguna-edit': openPenggunaForm,
     'pengajuan-reset': openResetSandi,
     'perwalian-lepas': lepasPerwalian,
+    'tugas-rekap-pdf': unduhRekapTugas,
+    'tugas-buka': bukaTugasTanggal,
+    'tugas-tindak-lanjut': openTindakLanjutTugas,
     'pengajuan-tolak': tolakPengajuanSandi,
     'ta-edit': openTaForm,
     'rombel-edit': openRombelForm,
@@ -5589,6 +5998,26 @@
     on('murid-import-file', 'change', onImportFileChange);
     on('murid-import-textarea', 'input', debounce(refreshImportPreview, 400));
     on('murid-import-submit-button', 'click', submitMuridImport);
+
+    // Jurnal Tugas Siswa (v1.6)
+    on('tugas-tanggal', 'change', function () { if (getValue('tugas-tanggal')) loadTugasHari(); });
+    on('tugas-tanggal-prev', 'click', function () { gantiTanggalTugas(geserTanggal(getValue('tugas-tanggal'), -1)); });
+    on('tugas-tanggal-next', 'click', function () { gantiTanggalTugas(geserTanggal(getValue('tugas-tanggal'), 1)); });
+    on('tugas-tanggal-today', 'click', function () { gantiTanggalTugas(todayStr()); });
+    on('tugas-form', 'submit', submitTugas);
+    on('tugas-form-hapus-button', 'click', hapusTugas);
+    on('tugas-cek-table-body', 'change', onTugasCekChange);
+    on('tugas-cek-semua-button', 'click', function () { setSemuaCentang(true); });
+    on('tugas-cek-kosongkan-button', 'click', function () { setSemuaCentang(false); });
+    on('tugas-cek-save-button', 'click', simpanCentangTugas);
+    on('tugas-rekap-tampil-button', 'click', loadTugasRekap);
+    on('tugas-rekap-hanya-belum', 'change', renderTugasRekap);
+    on('tugas-wk-rombel', 'change', loadTugasTembusan);
+    on('tugas-wk-status', 'change', loadTugasTembusan);
+    on('tugas-wk-dari', 'change', loadTugasTembusan);
+    on('tugas-wk-sampai', 'change', loadTugasTembusan);
+    on('tugas-wk-refresh-button', 'click', loadTugasTembusan);
+    on('tugas-tl-form', 'submit', submitTindakLanjutTugas);
 
     // Perwalian Kelas (v1.5)
     on('perwalian-filter-rombel', 'change', loadPerwalian);
