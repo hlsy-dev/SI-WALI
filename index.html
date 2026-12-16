@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <!--
   =====================================================================
-  SI-WALI — index.html (Tahap 2 + Kasus dan Agenda + akun cadangan v1.3)
-  Pasangan: Code.gs v1.3.0 (backend) dan app.js v1.3 (logika frontend)
+  SI-WALI — index.html v1.4 (login email + sandi, lupa sandi, pilih peran)
+  Pasangan: Code.gs v1.4.0 (backend) dan app.js v1.4 (logika frontend)
 
   Konvensi untuk app.js
   - Halaman: <section id="page-NAMA" class="app-page hidden">.
@@ -79,8 +79,6 @@
     }
   </style>
 
-  <!-- Google Identity Services -->
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 
 <body class="min-h-screen bg-slate-100 font-sans text-slate-800 antialiased">
@@ -129,18 +127,13 @@
           <label for="login-sandi-show" class="flex items-center gap-2 text-xs text-slate-600"><input id="login-sandi-show" type="checkbox" class="h-4 w-4 rounded border-slate-300">Tampilkan sandi</label>
           <div id="login-sandi-error" class="error-box hidden"></div>
           <button id="login-sandi-submit-button" type="submit" class="btn-primary w-full">Masuk</button>
+          <div class="text-center"><button id="login-lupa-sandi-button" type="button" class="text-sm font-medium text-brand-700 hover:underline">Lupa sandi?</button></div>
         </form>
         <div id="login-loading" class="mt-4 hidden items-center justify-center gap-2 text-sm text-slate-500">
           <svg id="login-loading-spinner" class="h-4 w-4 animate-spin text-brand-600" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
           <span id="login-loading-text">Memverifikasi akun...</span>
         </div>
         <div id="login-error" class="error-box mt-4 hidden"></div>
-
-        <!-- Akun belajar.id: satu tombol Google. Tampil hanya bila siap. -->
-        <div id="login-google-section" class="hidden">
-          <div id="login-divider" class="my-5 flex items-center gap-3 text-xs text-slate-400"><span class="h-px flex-1 bg-slate-200"></span><span>atau</span><span class="h-px flex-1 bg-slate-200"></span></div>
-          <div id="login-google-button" class="flex min-h-[44px] justify-center"></div>
-        </div>
 
         <!-- Hanya untuk admin yang membuka ?koneksi=1 -->
         <div id="login-webapp-missing" class="info-box mt-4 hidden">Web App URL belum diatur. Buka Pengaturan Koneksi di bawah.</div>
@@ -238,7 +231,11 @@
             <p id="sidebar-user-roles" class="truncate text-xs text-slate-500">Role</p>
           </div>
         </div>
-        <button id="sidebar-ganti-sandi-button" type="button" class="btn-secondary btn-sm mt-3 hidden w-full">Ganti Sandi</button>
+        <div id="sidebar-peran-wrapper" class="mt-3 hidden">
+          <label for="sidebar-peran-select" class="form-label text-xs">Masuk sebagai</label>
+          <select id="sidebar-peran-select" class="form-input py-1.5 text-sm"></select>
+        </div>
+        <button id="sidebar-ganti-sandi-button" type="button" class="btn-secondary btn-sm mt-3 w-full">Ganti Sandi</button>
         <button id="sidebar-logout-button" type="button" class="btn-secondary btn-sm mt-3 w-full">Keluar</button>
       </div>
     </aside>
@@ -290,7 +287,11 @@
         <div id="mobile-drawer-user" class="border-t border-slate-200 p-4">
           <p id="mobile-drawer-user-nama" class="truncate text-sm font-medium">Nama Pengguna</p>
           <p id="mobile-drawer-user-roles" class="truncate text-xs text-slate-500">Role</p>
-          <button id="mobile-ganti-sandi-button" type="button" class="btn-secondary btn-sm mt-3 hidden w-full">Ganti Sandi</button>
+          <div id="mobile-peran-wrapper" class="mt-3 hidden">
+            <label for="mobile-peran-select" class="form-label text-xs">Masuk sebagai</label>
+            <select id="mobile-peran-select" class="form-input py-1.5 text-sm"></select>
+          </div>
+          <button id="mobile-ganti-sandi-button" type="button" class="btn-secondary btn-sm mt-3 w-full">Ganti Sandi</button>
           <button id="mobile-logout-button" type="button" class="btn-secondary btn-sm mt-3 w-full">Keluar</button>
         </div>
       </div>
@@ -794,8 +795,7 @@
 
               <h3 id="config-section-integrasi-title" class="section-title mt-6">Login dan Penyimpanan</h3>
               <div id="config-section-integrasi" class="grid gap-4 md:grid-cols-2">
-                <div><label for="config-ALLOWED_DOMAIN" class="form-label">Domain Google Workspace</label><input id="config-ALLOWED_DOMAIN" name="ALLOWED_DOMAIN" type="text" class="form-input" placeholder="sekolah.sch.id"></div>
-                <div><label for="config-GOOGLE_CLIENT_ID" class="form-label">Google Client ID</label><input id="config-GOOGLE_CLIENT_ID" name="GOOGLE_CLIENT_ID" type="text" class="form-input"></div>
+                <div><label for="config-ALLOWED_DOMAIN" class="form-label">Domain Email Guru</label><input id="config-ALLOWED_DOMAIN" name="ALLOWED_DOMAIN" type="text" class="form-input" placeholder="belajar.id"><p id="config-ALLOWED_DOMAIN-hint" class="form-hint">Kosongkan untuk memakai belajar.id. Subdomain ikut diterima.</p></div>
                 <div><label for="config-ARSIP_FOLDER_ID" class="form-label">Folder Arsip Drive (ID atau URL)</label><input id="config-ARSIP_FOLDER_ID" name="ARSIP_FOLDER_ID" type="text" class="form-input"></div>
                 <div><label for="config-TIMEZONE" class="form-label">Zona Waktu</label><input id="config-TIMEZONE" name="TIMEZONE" type="text" class="form-input" placeholder="Asia/Jakarta"></div>
               </div>
@@ -828,6 +828,20 @@
                 <input id="pengguna-search-input" type="search" class="form-input" placeholder="Nama atau email">
               </div>
               <button id="pengguna-add-button" type="button" class="btn-primary">+ Tambah Pengguna</button>
+            </div>
+            <div id="pengajuan-sandi-panel" class="card mb-4 hidden border-amber-200 bg-amber-50 p-4">
+              <div class="mb-3 flex items-center justify-between gap-2">
+                <h3 id="pengajuan-sandi-title" class="text-sm font-semibold text-amber-900">Pengajuan Lupa Sandi <span id="pengajuan-sandi-count" class="badge bg-amber-200 text-amber-900">0</span></h3>
+                <button id="pengajuan-sandi-refresh-button" type="button" class="btn-secondary btn-sm">Muat Ulang</button>
+              </div>
+              <div id="pengajuan-sandi-table-wrapper" class="overflow-x-auto">
+                <table id="pengajuan-sandi-table" class="min-w-full divide-y divide-amber-200 text-sm">
+                  <thead id="pengajuan-sandi-table-head" class="text-left text-xs uppercase text-amber-800">
+                    <tr><th class="px-3 py-2">Nama</th><th class="px-3 py-2">Email</th><th class="px-3 py-2">Catatan</th><th class="px-3 py-2">Diajukan</th><th class="px-3 py-2"></th></tr>
+                  </thead>
+                  <tbody id="pengajuan-sandi-table-body" class="divide-y divide-amber-100"></tbody>
+                </table>
+              </div>
             </div>
             <div id="pengguna-table-wrapper" class="card overflow-x-auto">
               <table id="pengguna-table" class="min-w-full divide-y divide-slate-200">
@@ -1716,7 +1730,8 @@
           <div><label for="pengguna-form-nama" class="form-label">Nama Lengkap <span class="text-red-600">*</span></label><input id="pengguna-form-nama" type="text" maxlength="200" class="form-input" required></div>
           <div><label for="pengguna-form-nip" class="form-label">NIP</label><input id="pengguna-form-nip" type="text" maxlength="50" class="form-input"></div>
           <fieldset id="pengguna-form-roles">
-            <legend class="form-label">Role (boleh lebih dari satu)</legend>
+            <legend class="form-label">Peran (boleh lebih dari satu)</legend>
+            <p id="pengguna-form-roles-hint" class="form-hint mb-2">Guru dengan beberapa peran memilih bagian yang dibuka setelah masuk. Hanya peran yang dicentang di sini yang bisa dipilih.</p>
             <div class="grid grid-cols-2 gap-2 text-sm">
               <label for="pengguna-form-role-SUPER_ADMIN" class="flex items-center gap-2"><input id="pengguna-form-role-SUPER_ADMIN" type="checkbox" value="SUPER_ADMIN" class="h-4 w-4 rounded border-slate-300">Super Admin</label>
               <label for="pengguna-form-role-GURU_WALI" class="flex items-center gap-2"><input id="pengguna-form-role-GURU_WALI" type="checkbox" value="GURU_WALI" class="h-4 w-4 rounded border-slate-300">Guru Wali</label>
@@ -1728,10 +1743,9 @@
           </fieldset>
           <div><label for="pengguna-form-status" class="form-label">Status</label><select id="pengguna-form-status" class="form-input"><option value="AKTIF">Aktif</option><option value="NONAKTIF">Nonaktif</option></select></div>
           <fieldset id="pengguna-form-sandi-fieldset" class="rounded-lg border border-slate-200 p-3">
-            <legend class="form-label px-1">Akun Cadangan</legend>
-            <label for="pengguna-form-login-sandi" class="flex items-start gap-2 text-sm"><input id="pengguna-form-login-sandi" type="checkbox" class="mt-0.5 h-4 w-4 rounded border-slate-300"><span>Masuk dengan email dan sandi. Pakai hanya untuk guru yang belum punya akun belajar.id aktif.</span></label>
-            <div id="pengguna-form-sandi-group" class="mt-3 hidden">
-              <label for="pengguna-form-sandi" class="form-label">Sandi Sementara</label>
+            <legend class="form-label px-1">Sandi Login</legend>
+            <div id="pengguna-form-sandi-group">
+              <label for="pengguna-form-sandi" class="form-label">Sandi Sementara <span id="pengguna-form-sandi-wajib" class="text-red-600">*</span></label>
               <div class="flex gap-2">
                 <input id="pengguna-form-sandi" type="text" class="form-input" autocomplete="new-password" spellcheck="false" maxlength="128">
                 <button id="pengguna-form-sandi-generate-button" type="button" class="btn-secondary btn-sm whitespace-nowrap">Buat Acak</button>
@@ -1933,7 +1947,77 @@
     </div>
   </div>
 
-  <!-- Ganti sandi akun cadangan -->
+  <!-- Lupa sandi: pengajuan ke admin -->
+  <div id="modal-lupa-sandi" class="modal hidden items-center" role="dialog" aria-modal="true" aria-labelledby="lupa-sandi-title">
+    <div class="modal-panel max-w-md">
+      <div class="modal-header">
+        <h3 id="lupa-sandi-title" class="text-lg font-semibold">Lupa Sandi</h3>
+        <button id="modal-lupa-sandi-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-lupa-sandi" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="lupa-sandi-form" novalidate>
+        <div class="modal-body space-y-4">
+          <p id="lupa-sandi-info" class="text-sm text-slate-600">Pengajuan dikirim ke admin sekolah. Admin akan memberi sandi sementara kepada Anda.</p>
+          <div><label for="lupa-sandi-email" class="form-label">Email <span class="text-red-600">*</span></label><input id="lupa-sandi-email" type="email" class="form-input" autocomplete="username" spellcheck="false" maxlength="200" placeholder="nama@guru.smp.belajar.id"></div>
+          <div><label for="lupa-sandi-catatan" class="form-label">Catatan untuk admin</label><textarea id="lupa-sandi-catatan" rows="3" maxlength="300" class="form-input" placeholder="Contoh: hubungi saya di ruang guru, atau nomor WhatsApp."></textarea></div>
+          <div id="lupa-sandi-error" class="error-box hidden"></div>
+          <div id="lupa-sandi-sukses" class="info-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="lupa-sandi-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-lupa-sandi">Tutup</button>
+          <button id="lupa-sandi-save-button" type="submit" class="btn-primary">Kirim Pengajuan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Reset sandi oleh admin -->
+  <div id="modal-reset-sandi" class="modal hidden items-center" role="dialog" aria-modal="true" aria-labelledby="reset-sandi-title">
+    <div class="modal-panel max-w-md">
+      <div class="modal-header">
+        <h3 id="reset-sandi-title" class="text-lg font-semibold">Beri Sandi Sementara</h3>
+        <button id="modal-reset-sandi-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-reset-sandi" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="reset-sandi-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="reset-sandi-email" type="hidden">
+          <p id="reset-sandi-untuk" class="text-sm text-slate-700"></p>
+          <div>
+            <label for="reset-sandi-nilai" class="form-label">Sandi Sementara <span class="text-red-600">*</span></label>
+            <div class="flex gap-2">
+              <input id="reset-sandi-nilai" type="text" class="form-input" autocomplete="new-password" spellcheck="false" maxlength="128">
+              <button id="reset-sandi-generate-button" type="button" class="btn-secondary btn-sm whitespace-nowrap">Buat Acak</button>
+            </div>
+            <p id="reset-sandi-hint" class="form-hint">Catat sandi ini, lalu serahkan langsung ke guru. Guru wajib menggantinya saat masuk.</p>
+          </div>
+          <div id="reset-sandi-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="reset-sandi-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-reset-sandi">Batal</button>
+          <button id="reset-sandi-save-button" type="submit" class="btn-primary">Simpan Sandi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Pilih peran: untuk guru dengan lebih dari satu peran -->
+  <div id="modal-pilih-peran" class="modal hidden items-center" role="dialog" aria-modal="true" aria-labelledby="pilih-peran-title">
+    <div class="modal-panel max-w-sm">
+      <div class="modal-body">
+        <h3 id="pilih-peran-title" class="text-base font-semibold">Masuk sebagai</h3>
+        <p id="pilih-peran-info" class="mt-1 text-sm text-slate-600">Akun Anda memiliki beberapa peran. Pilih bagian yang ingin dibuka. Anda bisa berpindah peran di menu samping.</p>
+        <div id="pilih-peran-list" class="mt-4 grid gap-2"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="pilih-peran-logout-button" type="button" class="btn-secondary btn-sm">Keluar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ganti sandi -->
   <div id="modal-ganti-sandi" class="modal hidden items-center" role="dialog" aria-modal="true" aria-labelledby="ganti-sandi-title">
     <div class="modal-panel max-w-md">
       <div class="modal-header">
@@ -1966,9 +2050,8 @@
     <div class="modal-panel max-w-sm text-center">
       <div class="modal-body">
         <h3 id="session-expired-title" class="text-base font-semibold">Sesi Berakhir</h3>
-        <p id="session-expired-message" class="mt-2 text-sm text-slate-600">Sesi login Anda sudah berakhir. Masuk kembali untuk melanjutkan.</p>
-        <div id="session-relogin-google-button" class="mt-4 flex justify-center"></div>
-        <form id="session-relogin-sandi-form" class="mt-4 hidden space-y-3 text-left" novalidate>
+        <p id="session-expired-message" class="mt-2 text-sm text-slate-600">Sesi login Anda sudah berakhir. Masukkan sandi untuk melanjutkan.</p>
+        <form id="session-relogin-sandi-form" class="mt-4 space-y-3 text-left" novalidate>
           <input id="session-relogin-sandi-username" type="email" class="hidden" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
           <div><label for="session-relogin-sandi-password" class="form-label">Sandi</label><input id="session-relogin-sandi-password" type="password" class="form-input" autocomplete="current-password" maxlength="128"></div>
           <div id="session-relogin-sandi-error" class="error-box hidden"></div>
@@ -2063,6 +2146,6 @@
   </script>
 
   <!-- Logika aplikasi. Naikkan angka ?v= setiap kali app.js diganti agar browser tidak memakai salinan lama. -->
-  <script src="app.js?v=1.3.2" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
+  <script src="app.js?v=1.4.0" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
 </body>
 </html>
