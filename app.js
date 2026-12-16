@@ -9,17 +9,20 @@
  *          untuk akun belajar.id. Pesan koneksi tidak tampil ke guru.
  *  v1.3.2: Batas waktu request (splash tidak macet lagi) dan penanda
  *          SIWALI_APP_READY untuk penjaga pemuatan di index.html.
+ *  v1.4: Login hanya email + sandi (Sign in with Google dihapus).
+ *        Lupa sandi diajukan ke admin. Guru berperan ganda memilih
+ *        peran aktif; daftar peran tetap diatur SUPER_ADMIN.
  *  Pasangan: index.html (v1.3) dan Code.gs v1.3.0 (backend)
  *
  *  Ringkasan alur
  *  1. Branding dari localStorage langsung tampil (bootstrap di index.html).
  *  2. app.js mengambil branding terbaru dari Apps Script, lalu menyimpan
  *     NAMA_SEKOLAH, NAMA_APLIKASI, dan LOGO_BASE64 ke localStorage.
- *  3. Login utama memakai Google Identity Services (ID token belajar.id).
- *     Login cadangan memakai email + sandi. Server memberi token "sw1.…".
+ *  3. Login memakai email + sandi. Server memberi token sesi "sw1.…".
+ *     Setiap request membawa peran aktif (kolom "peran").
  *  4. Semua request ke Apps Script memakai POST dengan
  *     Content-Type: text/plain;charset=utf-8 agar tidak memicu preflight CORS.
- *  5. ID token disimpan di sessionStorage, bukan localStorage.
+ *  5. Token sesi dan peran aktif disimpan di sessionStorage, bukan localStorage.
  *     Data murid tidak pernah disimpan di peramban.
  * =====================================================================
  */
@@ -43,6 +46,7 @@
   var SS_ID_TOKEN = 'siwali_id_token';
   var SS_AUTH_MODE = 'siwali_auth_mode';
   var SESI_PREFIX = 'sw1.';
+  var SS_PERAN = 'siwali_peran';
 
   var ROLE_LABEL = {
     SUPER_ADMIN: 'Super Admin',
@@ -89,7 +93,7 @@
 
   var CONFIG_KEYS = [
     'NAMA_APLIKASI', 'NAMA_YAYASAN_DINAS', 'NAMA_SEKOLAH', 'ALAMAT_SEKOLAH', 'LOGO_SEKOLAH_DRIVE_ID',
-    'NAMA_KEPALA_SEKOLAH', 'NIP_KEPALA_SEKOLAH', 'KOTA_TTD', 'ALLOWED_DOMAIN', 'GOOGLE_CLIENT_ID',
+    'NAMA_KEPALA_SEKOLAH', 'NIP_KEPALA_SEKOLAH', 'KOTA_TTD', 'ALLOWED_DOMAIN',
     'ARSIP_FOLDER_ID', 'TIMEZONE', 'ASPEK_PERKEMBANGAN', 'SKALA_NILAI', 'JENIS_KEGIATAN',
     'KATEGORI_KASUS', 'MEDIA_KOMUNIKASI', 'MAX_UPLOAD_MB', 'AGENDA_HARI_PERINGATAN'
   ];
@@ -126,8 +130,8 @@
     muridMap: {},
     userMap: {},
     currentPage: '',
-    gisReady: false,
-    gisInitializedFor: '',
+    peranAktif: '',
+    peranResolver: null,
     reloginWaiters: [],
     confirmResolver: null,
     murid: { list: [], detailId: '', detailData: null },
@@ -139,7 +143,7 @@
     kasus: { list: [], detail: null, reopenDetail: false },
     agenda: { list: [], kasusMap: {}, returnToKasus: '' },
     laporan: { rekap: null, current: null },
-    pengaturan: { users: [], penugasan: [], tanpaWali: [], configLoaded: false, muridAktif: [] }
+    pengaturan: { users: [], pengajuan: [], penugasan: [], tanpaWali: [], configLoaded: false, muridAktif: [] }
   };
 
   /* -------------------------------------------------------------------
@@ -582,27 +586,11 @@
     });
   }
 
-  function decodeJwt(token) {
-    try {
-      var part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-      var json = decodeURIComponent(atob(part).split('').map(function (c) {
-        return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-      }).join(''));
-      return JSON.parse(json);
-    } catch (e) {
-      return null;
-    }
-  }
-
+  /** Token sesi: sw1.<acak>.<exp detik>. Dianggap habis 1 menit sebelum waktunya. */
   function tokenValid(token) {
-    if (!token) return false;
-    // Token sesi akun cadangan: sw1.<acak>.<exp detik>
-    if (token.indexOf(SESI_PREFIX) === 0) {
-      var exp = Number(token.split('.')[2]) || 0;
-      return (exp * 1000 - Date.now()) > 60000;
-    }
-    var p = decodeJwt(token);
-    return !!(p && p.exp && (p.exp * 1000 - Date.now()) > 60000);
+    if (!token || token.indexOf(SESI_PREFIX) !== 0) return false;
+    var exp = Number(token.split('.')[2]) || 0;
+    return (exp * 1000 - Date.now()) > 60000;
   }
 
   /** Menyimpan token sesi. Hanya di sessionStorage, hilang saat tab ditutup. */
@@ -616,10 +604,6 @@
       sessionStorage.removeItem(SS_ID_TOKEN);
       sessionStorage.removeItem(SS_AUTH_MODE);
     }
-  }
-
-  function isSandiUser() {
-    return !!(State.user && State.user.metodeLogin === 'SANDI') || State.authMode === 'SANDI';
   }
 
   function ApiError(code, message) {
@@ -639,7 +623,10 @@
 
     var ensureToken = tokenValid(State.idToken) ? Promise.resolve() : requestRelogin();
     return ensureToken.then(function () {
-      return rawPost(url, { action: action, idToken: State.idToken, payload: payload || {} });
+      var body = { action: action, idToken: State.idToken, payload: payload || {} };
+      // Peran aktif membatasi akses di server. "me" selalu tanpa peran agar daftar peran lengkap.
+      if (action !== 'me' && State.peranAktif) body.peran = State.peranAktif;
+      return rawPost(url, body);
     }).then(function (res) {
       if (res && res.ok) return res.data;
       var err = res && res.error ? res.error : { code: 'SERVER', message: 'Terjadi kesalahan.' };
@@ -675,105 +662,13 @@
   }
 
   /* -------------------------------------------------------------------
-   * 7. LOGIN GOOGLE IDENTITY SERVICES
+   * 7. LOGIN EMAIL + SANDI DAN SESI
    * ----------------------------------------------------------------- */
-
-  /** index.html tidak memuat skrip GIS. Skrip disisipkan sekali di sini. */
-  function loadGisScript() {
-    if (document.getElementById('gis-client-script')) return;
-    if (document.querySelector('script[src*="accounts.google.com/gsi/client"]')) return;
-    var s = document.createElement('script');
-    s.id = 'gis-client-script';
-    s.src = 'https://accounts.google.com/gsi/client';
-    s.async = true;
-    s.defer = true;
-    document.head.appendChild(s);
-  }
-
-  function waitForGis(timeoutMs) {
-    loadGisScript();
-    return new Promise(function (resolve, reject) {
-      var started = Date.now();
-      (function check() {
-        if (window.google && window.google.accounts && window.google.accounts.id) return resolve();
-        if (Date.now() - started > (timeoutMs || 15000)) return reject(new Error('Google Identity Services gagal dimuat. Periksa koneksi internet.'));
-        setTimeout(check, 150);
-      })();
-    });
-  }
-
-  function initGis() {
-    var clientId = State.branding && State.branding.GOOGLE_CLIENT_ID;
-    if (!clientId) {
-      // Pesan konfigurasi tidak ditampilkan di laman login. Tombol Google tetap tersembunyi.
-      console.warn('SI-WALI: GOOGLE_CLIENT_ID belum diatur di sheet Config.');
-      hide('login-google-section');
-      return Promise.resolve(false);
-    }
-    return waitForGis().then(function () {
-      if (State.gisInitializedFor !== clientId) {
-        var config = {
-          client_id: clientId,
-          callback: handleCredential,
-          auto_select: true,
-          cancel_on_tap_outside: true,
-          ux_mode: 'popup',
-          itp_support: true
-        };
-        // Parameter hd tidak dipasang. hd hanya petunjuk tampilan dan bisa
-        // menyembunyikan akun subdomain (guru.smp.belajar.id). Domain
-        // ditegakkan di server lewat klaim hd dan email (verifyIdToken_).
-        window.google.accounts.id.initialize(config);
-        State.gisInitializedFor = clientId;
-      }
-      State.gisReady = true;
-      show('login-google-section');
-      renderGoogleButton('login-google-button');
-      return true;
-    }).catch(function (err) {
-      console.warn('SI-WALI: ' + err.message);
-      hide('login-google-section');
-      return false;
-    });
-  }
-
-  function renderGoogleButton(containerId) {
-    var el = byId(containerId);
-    if (!el || !State.gisReady) return;
-    el.innerHTML = '';
-    window.google.accounts.id.renderButton(el, {
-      type: 'standard', theme: 'outline', size: 'large', text: 'signin_with',
-      shape: 'pill', logo_alignment: 'left', locale: 'id', width: 280
-    });
-  }
-
-  function handleCredential(response) {
-    if (!response || !response.credential) {
-      showError('login-error', 'Login dibatalkan.');
-      return;
-    }
-    setToken(response.credential, 'GOOGLE');
-
-    // Login ulang di tengah sesi: lanjutkan permintaan yang tertunda.
-    if (State.reloginWaiters.length) {
-      closeModal('modal-session-expired');
-      var waiters = State.reloginWaiters;
-      State.reloginWaiters = [];
-      waiters.forEach(function (w) { w.resolve(); });
-      return;
-    }
-    clearError('login-error');
-    show('login-loading', 'flex');
-    startSession().catch(function (err) {
-      hide('login-loading', 'flex');
-      handleLoginFailure(err);
-    });
-  }
 
   function handleLoginFailure(err) {
     setToken('', '');
     State.user = null;
-    if (window.google && window.google.accounts && window.google.accounts.id) window.google.accounts.id.disableAutoSelect();
+    State.peranAktif = '';
     showLoginScreen();
     showError('login-error', err.message || 'Login gagal.');
   }
@@ -787,31 +682,19 @@
       }
       State.reloginWaiters.push({ resolve: resolve, reject: reject });
       if (State.reloginWaiters.length > 1) return;
-      var sandi = isSandiUser();
-      toggle('session-relogin-google-button', !sandi, 'flex');
-      toggle('session-relogin-sandi-form', sandi);
       clearError('session-relogin-sandi-error');
       setValue('session-relogin-sandi-password', '');
       setValue('session-relogin-sandi-username', State.user.email);
-      setText('session-expired-message', sandi
-        ? 'Sesi login Anda sudah berakhir. Masukkan sandi untuk melanjutkan.'
-        : 'Sesi login Anda sudah berakhir. Masuk kembali untuk melanjutkan.');
       openModal('modal-session-expired');
-      if (sandi) {
-        var pw = byId('session-relogin-sandi-password');
-        if (pw) pw.focus();
-        return;
-      }
-      if (State.gisReady) {
-        renderGoogleButton('session-relogin-google-button');
-        window.google.accounts.id.prompt();
-      }
+      var pw = byId('session-relogin-sandi-password');
+      if (pw) pw.focus();
     });
   }
 
   /* -------------------------------------------------------------------
-   * 7A. AKUN CADANGAN: LOGIN EMAIL + SANDI
-   *     Sandi hanya dikirim ke server lewat HTTPS dan tidak disimpan
+   * 7A. LOGIN, LUPA SANDI, GANTI SANDI, DAN PILIH PERAN
+   *     Satu-satunya cara masuk sejak v1.4.
+ *     Sandi hanya dikirim ke server lewat HTTPS dan tidak disimpan
    *     di browser. Yang disimpan hanya token sesi di sessionStorage.
    * ----------------------------------------------------------------- */
 
@@ -849,8 +732,7 @@
     }, function (err) {
       setBusy('login-sandi-submit-button', false);
       var pesan = err.message || 'Login gagal.';
-      // Guru belajar.id biasa sering mengetik sandi Google di sini. Arahkan ke tombol Google.
-      if (err.code === 'AUTH_LOGIN' && State.gisReady) pesan += ' Akun belajar.id biasa masuk lewat tombol Google di bawah.';
+      if (err.code === 'AUTH_LOGIN') pesan += ' Lupa sandi? Klik "Lupa sandi?" untuk mengajukan ke admin.';
       showError('login-sandi-error', pesan);
     });
   }
@@ -958,6 +840,220 @@
     });
   }
 
+  function openLupaSandi() {
+    var form = byId('lupa-sandi-form');
+    if (form) form.reset();
+    clearError('lupa-sandi-error');
+    hide('lupa-sandi-sukses');
+    show('lupa-sandi-save-button');
+    setText('lupa-sandi-cancel-button', 'Batal');
+    setValue('lupa-sandi-email', getValue('login-sandi-email'));
+    openModal('modal-lupa-sandi');
+    var el = byId('lupa-sandi-email');
+    if (el) el.focus();
+  }
+
+  function submitLupaSandi(e) {
+    e.preventDefault();
+    clearError('lupa-sandi-error');
+    var email = getValue('lupa-sandi-email').toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showError('lupa-sandi-error', 'Isi email yang valid.');
+      return;
+    }
+    var url = getWebAppUrl();
+    if (!url) {
+      showError('lupa-sandi-error', 'Aplikasi belum tersambung ke server sekolah. Hubungi admin.');
+      return;
+    }
+    setBusy('lupa-sandi-save-button', true, 'Mengirim...');
+    rawPost(url, { action: 'auth.lupaSandi', payload: { email: email, catatan: getValue('lupa-sandi-catatan') } }, 45000).then(function (res) {
+      setBusy('lupa-sandi-save-button', false);
+      if (!res || !res.ok) {
+        showError('lupa-sandi-error', res && res.error ? res.error.message : 'Pengajuan gagal dikirim.');
+        return;
+      }
+      var info = byId('lupa-sandi-sukses');
+      if (info) info.textContent = res.data.pesan;
+      show('lupa-sandi-sukses');
+      hide('lupa-sandi-save-button');
+      setText('lupa-sandi-cancel-button', 'Tutup');
+    }, function (err) {
+      setBusy('lupa-sandi-save-button', false);
+      showError('lupa-sandi-error', err.message || 'Pengajuan gagal dikirim.');
+    });
+  }
+
+  /**
+   * Peran aktif. Guru berperan ganda memilih satu bagian. Pilihan
+   * dibatasi pada peran yang diberikan admin (State.user.semuaPeran).
+   */
+  function semuaPeran() {
+    return (State.user && (State.user.semuaPeran || State.user.roles)) || [];
+  }
+
+  function terapkanPeran(peran) {
+    State.peranAktif = peran;
+    sessionStorage.setItem(SS_PERAN, peran);
+    if (State.user) State.user.roles = [peran];
+  }
+
+  /** Memastikan ada peran aktif. Membuka modal pilih peran bila perlu. */
+  function pastikanPeran() {
+    var daftar = semuaPeran();
+    if (!daftar.length) return Promise.reject(ApiError('FORBIDDEN', 'Akun Anda belum memiliki peran. Hubungi admin.'));
+    var tersimpan = sessionStorage.getItem(SS_PERAN) || '';
+    if (daftar.length === 1) {
+      terapkanPeran(daftar[0]);
+      return Promise.resolve(daftar[0]);
+    }
+    if (tersimpan && daftar.indexOf(tersimpan) !== -1) {
+      terapkanPeran(tersimpan);
+      return Promise.resolve(tersimpan);
+    }
+    return bukaPilihPeran();
+  }
+
+  function bukaPilihPeran() {
+    var daftar = semuaPeran();
+    var list = byId('pilih-peran-list');
+    if (list) {
+      list.innerHTML = daftar.map(function (r) {
+        return '<button type="button" class="btn-secondary w-full justify-start text-left" data-peran="' + escapeHtml(r) + '">' +
+          escapeHtml(ROLE_LABEL[r] || r) + '</button>';
+      }).join('');
+    }
+    var modal = byId('modal-pilih-peran');
+    if (modal) modal.setAttribute('data-locked', 'true');
+    hideSplash();
+    hide('app-shell');
+    show('login-screen', 'flex');
+    hide('login-loading', 'flex');
+    openModal('modal-pilih-peran');
+    return new Promise(function (resolve) { State.peranResolver = resolve; });
+  }
+
+  function onPilihPeranClick(e) {
+    var btn = e.target.closest('[data-peran]');
+    if (!btn) return;
+    var peran = btn.getAttribute('data-peran');
+    if (semuaPeran().indexOf(peran) === -1) return;
+    terapkanPeran(peran);
+    var modal = byId('modal-pilih-peran');
+    if (modal) modal.setAttribute('data-locked', 'false');
+    closeModal('modal-pilih-peran');
+    show('login-loading', 'flex');
+    var r = State.peranResolver;
+    State.peranResolver = null;
+    if (r) r(peran);
+  }
+
+  /** Berpindah peran dari menu samping. Data dimuat ulang sesuai peran baru. */
+  function gantiPeran(peran) {
+    if (!State.user || peran === State.peranAktif) return;
+    if (semuaPeran().indexOf(peran) === -1) return;
+    terapkanPeran(peran);
+    closeDrawer();
+    document.querySelectorAll('.modal').forEach(function (m) { if (!m.classList.contains('hidden')) closeModal(m.id); });
+    State.muridMap = {};
+    State.muridMapLoaded = false;
+    location.hash = '';
+    globalLoading(true, 'Membuka peran ' + (ROLE_LABEL[peran] || peran) + '...');
+    loadSessionData().then(function () {
+      globalLoading(false);
+      toast('Anda masuk sebagai ' + (ROLE_LABEL[peran] || peran) + '.', 'success');
+    }, function (err) {
+      globalLoading(false);
+      toast(err.message || 'Gagal berpindah peran.', 'error');
+    });
+  }
+
+  function renderPeranSelect() {
+    var daftar = semuaPeran();
+    var ganda = daftar.length > 1;
+    ['sidebar-peran-select', 'mobile-peran-select'].forEach(function (id) {
+      var el = byId(id);
+      if (!el) return;
+      el.innerHTML = daftar.map(function (r) {
+        return '<option value="' + escapeHtml(r) + '">' + escapeHtml(ROLE_LABEL[r] || r) + '</option>';
+      }).join('');
+      el.value = State.peranAktif;
+    });
+    toggle('sidebar-peran-wrapper', ganda);
+    toggle('mobile-peran-wrapper', ganda);
+  }
+
+  /* Pengajuan lupa sandi (SUPER_ADMIN) */
+  function loadPengajuanSandi() {
+    if (!hasRole('SUPER_ADMIN')) return Promise.resolve();
+    return api('admin.sandi.list', {}).then(function (res) {
+      State.pengaturan.pengajuan = res.menunggu || [];
+      renderPengajuanSandi();
+    }).catch(function (err) {
+      toast(err.message || 'Pengajuan sandi gagal dimuat.', 'error');
+    });
+  }
+
+  function renderPengajuanSandi() {
+    var list = State.pengaturan.pengajuan || [];
+    toggle('pengajuan-sandi-panel', list.length > 0);
+    setText('pengajuan-sandi-count', String(list.length));
+    var tbody = byId('pengajuan-sandi-table-body');
+    if (!tbody) return;
+    tbody.innerHTML = list.map(function (r) {
+      return '<tr>' +
+        '<td class="px-3 py-2 font-medium text-slate-800">' + escapeHtml(r.nama) + '</td>' +
+        '<td class="px-3 py-2">' + escapeHtml(r.email) + '</td>' +
+        '<td class="px-3 py-2">' + escapeHtml(r.catatan || '-') + '</td>' +
+        '<td class="whitespace-nowrap px-3 py-2">' + escapeHtml(formatWaktu(r.diajukanPada)) + '</td>' +
+        '<td class="whitespace-nowrap px-3 py-2 text-right">' +
+          '<button type="button" class="btn-primary btn-sm" data-action="pengajuan-reset" data-id="' + escapeHtml(r.email) + '">Beri Sandi</button> ' +
+          '<button type="button" class="btn-secondary btn-sm" data-action="pengajuan-tolak" data-id="' + escapeHtml(r.id) + '">Tolak</button>' +
+        '</td></tr>';
+    }).join('');
+  }
+
+  function openResetSandi(email) {
+    var form = byId('reset-sandi-form');
+    if (form) form.reset();
+    clearError('reset-sandi-error');
+    var u = (State.pengaturan.users || []).filter(function (x) { return x.email === email; })[0];
+    setValue('reset-sandi-email', email);
+    setText('reset-sandi-untuk', 'Untuk: ' + (u ? u.nama + ' (' + email + ')' : email));
+    setValue('reset-sandi-nilai', buatSandiAcak());
+    openModal('modal-reset-sandi');
+  }
+
+  function submitResetSandi(e) {
+    e.preventDefault();
+    clearError('reset-sandi-error');
+    var sandi = String((byId('reset-sandi-nilai') || {}).value || '');
+    if (sandi.length < 8) {
+      showError('reset-sandi-error', 'Sandi sementara minimal 8 karakter.');
+      return;
+    }
+    setBusy('reset-sandi-save-button', true, 'Menyimpan...');
+    api('admin.sandi.reset', { email: getValue('reset-sandi-email'), sandiBaru: sandi }).then(function () {
+      setBusy('reset-sandi-save-button', false);
+      closeModal('modal-reset-sandi');
+      toast('Sandi sementara tersimpan. Serahkan ke guru secara langsung.', 'success');
+      loadPengguna();
+    }, function (err) {
+      setBusy('reset-sandi-save-button', false);
+      showError('reset-sandi-error', err.message);
+    });
+  }
+
+  function tolakPengajuanSandi(id) {
+    confirmDialog('Tolak Pengajuan', 'Tolak pengajuan ini? Guru perlu mengajukan ulang bila masih lupa sandi.', 'Tolak').then(function (ya) {
+      if (!ya) return;
+      apiSafe('admin.sandi.tolak', { id: id }, 'Menyimpan...').then(function () {
+        toast('Pengajuan ditolak.', 'success');
+        loadPengajuanSandi();
+      }).catch(function () {});
+    });
+  }
+
   /** Sandi sementara acak untuk admin. Tanpa huruf mirip (0/O, 1/l/I). */
   function buatSandiAcak() {
     var huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
@@ -982,14 +1078,9 @@
     if (settings) settings.style.display = connectionSettingsAllowed() ? '' : 'none';
     setValue('login-webapp-url-input', url);
     toggle('login-webapp-missing', !url && connectionSettingsAllowed());
-    toggle('login-google-section', State.gisReady);
     setValue('login-sandi-password', '');
     clearError('login-sandi-error');
     if (!url && connectionSettingsAllowed()) openLoginSettings(true);
-    if (State.gisReady) {
-      renderGoogleButton('login-google-button');
-      window.google.accounts.id.prompt();
-    }
   }
 
   function openLoginSettings(open) {
@@ -1005,17 +1096,21 @@
   function logout() {
     // Akun cadangan: cabut token di server. Tidak ditunggu agar keluar terasa cepat.
     var url = getWebAppUrl();
-    if (url && State.idToken && State.idToken.indexOf(SESI_PREFIX) === 0) {
+    if (url && State.idToken) {
       rawPost(url, { action: 'auth.logout', idToken: State.idToken, payload: {} }).catch(function () {});
     }
     var reset = function () {
       setToken('', '');
       State.user = null;
+      State.peranAktif = '';
+      sessionStorage.removeItem(SS_PERAN);
+      State.peranResolver = null;
+      var pp = byId('modal-pilih-peran');
+      if (pp) pp.setAttribute('data-locked', 'false');
       State.gantiSandi.resolver = null;
       State.gantiSandi.wajib = false;
       var gs = byId('modal-ganti-sandi');
       if (gs) gs.setAttribute('data-locked', 'false');
-      if (window.google && window.google.accounts && window.google.accounts.id) window.google.accounts.id.disableAutoSelect();
       document.querySelectorAll('.modal').forEach(function (m) { hide(m); });
       document.body.classList.remove('overflow-hidden');
       State.reloginWaiters.forEach(function (w) { w.reject(ApiError('AUTH', 'Anda telah keluar.')); });
@@ -1054,12 +1149,9 @@
       applyBranding(branding);
       cacheBranding(branding);
       splashStatus('Memuat data portofolio Guru Wali...', 55);
-      return initGis();
-    }).then(function () {
       var saved = sessionStorage.getItem(SS_ID_TOKEN) || '';
       if (tokenValid(saved)) {
-        var mode = sessionStorage.getItem(SS_AUTH_MODE) || (saved.indexOf(SESI_PREFIX) === 0 ? 'SANDI' : 'GOOGLE');
-        setToken(saved, mode);
+        setToken(saved, 'SANDI');
         splashStatus('Memuat data portofolio Guru Wali...', 75);
         return startSession().catch(function (err) {
           hideSplash();
@@ -1085,18 +1177,24 @@
         applyBranding(me.branding);
         cacheBranding(me.branding);
       }
+      State.user.semuaPeran = (me.user.semuaPeran || me.user.roles || []).slice();
+      State.pengajuanSandiMenunggu = Number(me.pengajuanSandiMenunggu) || 0;
+      var langkah = Promise.resolve();
       if (me.user && me.user.wajibGantiSandi) {
         // Sandi sementara dari admin: wajib diganti sebelum data lain dimuat.
-        hideSplash();
-        hide('app-shell');
-        show('login-screen', 'flex');
-        hide('login-loading', 'flex');
-        return openGantiSandi(true).then(function () {
-          show('login-loading', 'flex');
-          return loadSessionData();
-        });
+        langkah = langkah.then(function () {
+          hideSplash();
+          hide('app-shell');
+          show('login-screen', 'flex');
+          hide('login-loading', 'flex');
+          return openGantiSandi(true);
+        }).then(function () { show('login-loading', 'flex'); });
       }
-      return loadSessionData();
+      return langkah.then(pastikanPeran).then(loadSessionData).then(function () {
+        if (State.pengajuanSandiMenunggu > 0 && semuaPeran().indexOf('SUPER_ADMIN') !== -1) {
+          toast('Ada ' + State.pengajuanSandiMenunggu + ' pengajuan lupa sandi. Buka Pengaturan > Pengguna.', 'info');
+        }
+      });
     });
   }
 
@@ -1189,9 +1287,7 @@
   function renderUserChrome() {
     var u = State.user;
     if (!u) return;
-    var sandi = u.metodeLogin === 'SANDI';
-    toggle('sidebar-ganti-sandi-button', sandi);
-    toggle('mobile-ganti-sandi-button', sandi);
+    renderPeranSelect();
     setText('sidebar-user-nama', u.nama);
     setText('sidebar-user-roles', roleLabel(u.roles));
     setText('mobile-drawer-user-nama', u.nama);
@@ -3994,7 +4090,6 @@
       showError('config-form-error', 'Formulir pemantauan menampung paling banyak 4 aspek.');
       return;
     }
-    var clientLama = State.branding ? State.branding.GOOGLE_CLIENT_ID : '';
     setBusy('config-save-button', true, 'Menyimpan...');
     api('admin.config.save', { items: items }).then(function (res) {
       setBusy('config-save-button', false);
@@ -4003,9 +4098,6 @@
       cacheBranding(res.branding);
       renderLogoPreview(res.branding.LOGO_BASE64);
       toast(res.tersimpan + ' pengaturan tersimpan. Branding diperbarui.', 'success');
-      if (res.branding.GOOGLE_CLIENT_ID !== clientLama) {
-        toast('Client ID berubah. Muat ulang halaman agar login memakai Client ID baru.', 'info');
-      }
       loadConfig();
       return refreshMaster();
     }, function (err) {
@@ -4023,6 +4115,7 @@
       State.pengaturan.users = list;
       renderPenggunaTable();
     }).catch(function () {});
+    loadPengajuanSandi();
   }
 
   function renderPenggunaTable() {
@@ -4046,11 +4139,15 @@
           return '<span class="badge bg-slate-100 text-slate-700">' + escapeHtml(ROLE_LABEL[r] || r) + '</span>';
         }).join('') + '</div></td>' +
         '<td class="px-4 py-3 text-sm"><div class="flex flex-wrap gap-1">' + statusBadge(u.status) +
-          (u.loginSandi ? '<span class="badge bg-amber-100 text-amber-800" title="Login dengan email dan sandi">Akun cadangan</span>' : '') +
-          (u.loginSandi && u.wajibGantiSandi ? '<span class="badge bg-slate-100 text-slate-700">Sandi sementara</span>' : '') +
+          (!u.punyaSandi ? '<span class="badge bg-amber-100 text-amber-800" title="Belum bisa login">Belum ada sandi</span>' : '') +
+          (u.punyaSandi && u.wajibGantiSandi ? '<span class="badge bg-slate-100 text-slate-700">Sandi sementara</span>' : '') +
           (u.terkunci ? '<span class="badge bg-red-100 text-red-700" title="Salah sandi berulang">Terkunci</span>' : '') +
         '</div></td>' +
-        '<td class="whitespace-nowrap px-4 py-3 text-right text-sm"><button type="button" class="btn-secondary btn-sm" data-action="pengguna-edit" data-id="' +
+        '<td class="whitespace-nowrap px-4 py-3 text-right text-sm">' +
+          (u.email !== (State.user && State.user.email)
+            ? '<button type="button" class="btn-secondary btn-sm" data-action="pengajuan-reset" data-id="' + escapeHtml(u.email) + '">Beri Sandi</button> '
+            : '') +
+          '<button type="button" class="btn-secondary btn-sm" data-action="pengguna-edit" data-id="' +
         escapeHtml(u.email) + '">Ubah</button></td></tr>';
     }).join('');
   }
@@ -4073,27 +4170,24 @@
       if (cb) cb.checked = roles.indexOf(r) !== -1;
     });
     if (!u && State.branding && State.branding.ALLOWED_DOMAIN) emailEl.placeholder = 'nama@guru.smp.' + State.branding.ALLOWED_DOMAIN;
-    var cbSandi = byId('pengguna-form-login-sandi');
-    if (cbSandi) {
-      cbSandi.checked = !!(u && u.loginSandi);
-      cbSandi.dataset.awal = u && u.loginSandi ? '1' : '';
-    }
     setValue('pengguna-form-sandi', '');
+    var diriSendiri = !!(u && State.user && u.email === State.user.email);
+    var sandiInput = byId('pengguna-form-sandi');
+    if (sandiInput) sandiInput.disabled = diriSendiri;
+    var genBtn = byId('pengguna-form-sandi-generate-button');
+    if (genBtn) genBtn.disabled = diriSendiri;
+    toggle('pengguna-form-sandi-wajib', !u);
     var status = '';
-    if (u && u.loginSandi) {
-      status = 'Akun cadangan aktif. Kosongkan sandi bila tidak ingin mereset.';
+    if (diriSendiri) status = 'Ganti sandi Anda sendiri lewat tombol Ganti Sandi di menu samping.';
+    else if (u && !u.punyaSandi) status = 'Akun ini belum punya sandi dan belum bisa login. Isi sandi sementara.';
+    else if (u) {
+      status = 'Kosongkan bila tidak ingin mereset sandi.';
       if (u.terkunci) status += ' Akun sedang terkunci. Isi sandi baru untuk membuka kunci.';
       else if (u.wajibGantiSandi) status += ' Guru belum mengganti sandi sementara.';
     }
     var statusEl = byId('pengguna-form-sandi-status');
     if (statusEl) statusEl.textContent = status;
-    updatePenggunaSandiGroup();
     openModal('modal-pengguna-form');
-  }
-
-  function updatePenggunaSandiGroup() {
-    var cb = byId('pengguna-form-login-sandi');
-    toggle('pengguna-form-sandi-group', !!(cb && cb.checked));
   }
 
   function submitPenggunaForm(e) {
@@ -4107,17 +4201,16 @@
       roles: roles,
       status: getValue('pengguna-form-status')
     };
-    var cbSandi = byId('pengguna-form-login-sandi');
-    var loginSandi = !!(cbSandi && cbSandi.checked);
-    var sandiBaru = loginSandi ? String((byId('pengguna-form-sandi') || {}).value || '') : '';
-    payload.loginSandi = loginSandi;
+    var sandiEl = byId('pengguna-form-sandi');
+    var sandiBaru = sandiEl && !sandiEl.disabled ? String(sandiEl.value || '') : '';
+    var penggunaLama = State.pengaturan.users.filter(function (x) { return x.email === payload.email; })[0];
     if (sandiBaru) payload.sandiBaru = sandiBaru;
     if (!payload.email || !payload.nama) {
       showError('pengguna-form-error', 'Email dan nama wajib diisi.');
       return;
     }
     if (!roles.length) {
-      showError('pengguna-form-error', 'Pilih minimal satu role.');
+      showError('pengguna-form-error', 'Pilih minimal satu peran.');
       return;
     }
     var domain = State.branding && String(State.branding.ALLOWED_DOMAIN || '').toLowerCase();
@@ -4126,16 +4219,12 @@
       showError('pengguna-form-error', 'Email harus berdomain @' + domain + ' atau subdomainnya, misalnya @guru.smp.' + domain + '.');
       return;
     }
-    if (loginSandi && !sandiBaru && !(cbSandi && cbSandi.dataset.awal)) {
-      showError('pengguna-form-error', 'Isi sandi sementara untuk akun cadangan, atau tekan Buat Acak.');
+    if (!penggunaLama && !sandiBaru) {
+      showError('pengguna-form-error', 'Isi sandi sementara untuk pengguna baru, atau tekan Buat Acak.');
       return;
     }
     if (sandiBaru && sandiBaru.length < 8) {
       showError('pengguna-form-error', 'Sandi sementara minimal 8 karakter.');
-      return;
-    }
-    if (payload.email === (State.user && State.user.email) && loginSandi && !(cbSandi && cbSandi.dataset.awal)) {
-      showError('pengguna-form-error', 'Akun Anda sendiri tidak dapat diubah menjadi akun cadangan.');
       return;
     }
     setBusy('pengguna-form-save-button', true, 'Menyimpan...');
@@ -4651,7 +4740,6 @@
       if (!b) return;
       localStorage.setItem(LS_WEBAPP_URL, url);
       State.webAppUrl = url;
-      State.gisInitializedFor = '';
       hide('login-webapp-missing');
       toast('Web App URL tersimpan.', 'success');
       boot();
@@ -4690,6 +4778,8 @@
     },
     'laporan-open': openLaporanEditor,
     'pengguna-edit': openPenggunaForm,
+    'pengajuan-reset': openResetSandi,
+    'pengajuan-tolak': tolakPengajuanSandi,
     'ta-edit': openTaForm,
     'rombel-edit': openRombelForm,
     'mapel-edit': openMapelForm,
@@ -4779,13 +4869,19 @@
     on('mobile-logout-button', 'click', logout);
     on('session-expired-logout-button', 'click', logout);
 
-    // Akun cadangan (email + sandi)
+    // Login email + sandi, lupa sandi, pilih peran
     on('login-sandi-form', 'submit', submitLoginSandi);
     on('login-sandi-show', 'change', function () {
       var pw = byId('login-sandi-password');
       if (pw) pw.type = byId('login-sandi-show').checked ? 'text' : 'password';
     });
     on('session-relogin-sandi-form', 'submit', submitReloginSandi);
+    on('login-lupa-sandi-button', 'click', openLupaSandi);
+    on('lupa-sandi-form', 'submit', submitLupaSandi);
+    on('pilih-peran-list', 'click', onPilihPeranClick);
+    on('pilih-peran-logout-button', 'click', logout);
+    on('sidebar-peran-select', 'change', function () { gantiPeran(getValue('sidebar-peran-select')); });
+    on('mobile-peran-select', 'change', function () { gantiPeran(getValue('mobile-peran-select')); });
     on('sidebar-ganti-sandi-button', 'click', function () { openGantiSandi(false); });
     on('mobile-ganti-sandi-button', 'click', function () { closeDrawer(); openGantiSandi(false); });
     on('ganti-sandi-form', 'submit', submitGantiSandi);
@@ -4941,7 +5037,9 @@
     on('pengguna-search-input', 'input', debounce(renderPenggunaTable, 250));
     on('pengguna-add-button', 'click', function () { openPenggunaForm(''); });
     on('pengguna-form', 'submit', submitPenggunaForm);
-    on('pengguna-form-login-sandi', 'change', updatePenggunaSandiGroup);
+    on('pengajuan-sandi-refresh-button', 'click', loadPengajuanSandi);
+    on('reset-sandi-form', 'submit', submitResetSandi);
+    on('reset-sandi-generate-button', 'click', function () { setValue('reset-sandi-nilai', buatSandiAcak()); });
     on('pengguna-form-sandi-generate-button', 'click', function () {
       setValue('pengguna-form-sandi', buatSandiAcak());
     });
