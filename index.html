@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <!--
   =====================================================================
-  SI-WALI — index.html v1.4 (login email + sandi, lupa sandi, pilih peran)
-  Pasangan: Code.gs v1.4.0 (backend) dan app.js v1.4 (logika frontend)
+  SI-WALI — index.html v1.5.1 (impor data, pilih murid perwalian, sebaran perwalian,
+  sidebar ringkas: tombol ikon, ikon pindah peran, nama aplikasi tampil utuh)
+  Pasangan: Code.gs v1.5.1 (backend) dan app.js v1.5.1 (logika frontend)
 
   Konvensi untuk app.js
   - Halaman: <section id="page-NAMA" class="app-page hidden">.
-    Nama halaman: dashboard, murid, jurnal, pemantauan, kasus, rujukan, koordinasi, agenda, laporan, pengaturan.
+    Nama halaman: dashboard, murid, perwalian, jurnal, pemantauan, kasus, rujukan, koordinasi, agenda, laporan, pengaturan.
   - Tombol navigasi: data-nav-page="NAMA" (sidebar dan drawer mobile).
   - Modal: <div id="modal-NAMA" class="modal hidden">. Tombol tutup memakai data-close-modal="modal-NAMA".
   - Tab: tombol data-tab-target="ID-PANEL" dalam satu data-tab-group.
@@ -166,14 +167,14 @@
 
     <!-- 3a. Sidebar desktop -->
     <aside id="sidebar" class="fixed inset-y-0 left-0 z-30 hidden w-72 flex-col border-r border-slate-200 bg-white lg:flex">
-      <div id="sidebar-branding" class="flex items-center gap-3 border-b border-slate-200 px-5 py-5">
-        <div id="sidebar-logo-wrapper" class="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-brand-50">
-          <img id="sidebar-logo" src="" alt="Logo Sekolah" class="hidden h-11 w-11 object-contain">
+      <div id="sidebar-branding" class="flex items-center gap-3 border-b border-slate-200 px-4 py-4">
+        <div id="sidebar-logo-wrapper" class="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-brand-50">
+          <img id="sidebar-logo" src="" alt="Logo Sekolah" class="hidden h-10 w-10 object-contain">
           <svg id="sidebar-logo-placeholder" class="h-7 w-7 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/></svg>
         </div>
         <div id="sidebar-branding-text" class="min-w-0">
-          <p id="sidebar-nama-aplikasi" class="truncate text-sm font-bold text-brand-700">SI-WALI</p>
-          <p id="sidebar-nama-sekolah" class="truncate text-xs text-slate-500">Nama Sekolah</p>
+          <p id="sidebar-nama-aplikasi" class="break-words text-xs font-bold leading-snug text-brand-700">SI-WALI</p>
+          <p id="sidebar-nama-sekolah" class="mt-0.5 break-words text-[11px] leading-snug text-slate-500">Nama Sekolah</p>
         </div>
       </div>
       <div id="sidebar-tahun-ajaran" class="mx-5 mt-4 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
@@ -188,6 +189,10 @@
         <button id="nav-murid" type="button" class="nav-link" data-nav-page="murid">
           <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7"/><path d="M17 11a3 3 0 1 0 0-6"/><path d="M22 21c0-3-1.7-5.4-4-6.4"/></svg>
           <span>Data Murid</span>
+        </button>
+        <button id="nav-perwalian" type="button" class="nav-link" data-nav-page="perwalian" data-role="GURU_WALI,WALI_KELAS,KEPALA_SEKOLAH,SUPER_ADMIN">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M6 21v-1a6 6 0 0 1 12 0v1"/><circle cx="4.5" cy="10" r="2"/><circle cx="19.5" cy="10" r="2"/></svg>
+          <span>Perwalian Kelas</span>
         </button>
         <button id="nav-jurnal" type="button" class="nav-link" data-nav-page="jurnal" data-role="GURU_WALI,KEPALA_SEKOLAH">
           <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4V4Z"/><path d="M8 9h8M8 13h6"/></svg>
@@ -222,21 +227,24 @@
           <span>Pengaturan</span>
         </button>
       </nav>
-      <div id="sidebar-user" class="border-t border-slate-200 p-4">
-        <div id="sidebar-user-info" class="flex items-center gap-3">
-          <img id="sidebar-user-foto" src="" alt="Foto Pengguna" class="hidden h-9 w-9 rounded-full object-cover">
-          <div id="sidebar-user-initial" class="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700">?</div>
+      <div id="sidebar-user" class="relative border-t border-slate-200 px-3 py-3">
+        <div id="sidebar-peran-menu" class="absolute bottom-full left-3 right-3 z-40 mb-1 hidden rounded-lg border border-slate-200 bg-white p-1 shadow-lg" role="menu" aria-label="Pilih peran">
+          <p id="sidebar-peran-menu-title" class="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Masuk sebagai</p>
+          <div id="sidebar-peran-list"></div>
+        </div>
+        <div id="sidebar-user-info" class="flex items-center gap-2">
+          <img id="sidebar-user-foto" src="" alt="Foto Pengguna" class="hidden h-9 w-9 flex-none rounded-full object-cover">
+          <div id="sidebar-user-initial" class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700">?</div>
           <div id="sidebar-user-text" class="min-w-0 flex-1">
-            <p id="sidebar-user-nama" class="truncate text-sm font-medium text-slate-800">Nama Pengguna</p>
-            <p id="sidebar-user-roles" class="truncate text-xs text-slate-500">Role</p>
+            <p id="sidebar-user-nama" class="break-words text-sm font-medium leading-tight text-slate-800">Nama Pengguna</p>
+            <button id="sidebar-peran-button" type="button" class="flex max-w-full items-center gap-1 rounded text-left text-xs text-slate-500 disabled:cursor-default" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebar-peran-menu" disabled>
+              <span id="sidebar-user-roles" class="truncate">Role</span>
+              <span id="sidebar-peran-icon" class="hidden flex-none rounded bg-brand-50 p-0.5 text-brand-600" title="Pindah peran"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg></span>
+            </button>
           </div>
+          <button id="sidebar-ganti-sandi-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-brand-700" title="Ganti Sandi" aria-label="Ganti Sandi"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M18 5l2 2"/></svg></button>
+          <button id="sidebar-logout-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-red-600" title="Keluar" aria-label="Keluar"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg></button>
         </div>
-        <div id="sidebar-peran-wrapper" class="mt-3 hidden">
-          <label for="sidebar-peran-select" class="form-label text-xs">Masuk sebagai</label>
-          <select id="sidebar-peran-select" class="form-input py-1.5 text-sm"></select>
-        </div>
-        <button id="sidebar-ganti-sandi-button" type="button" class="btn-secondary btn-sm mt-3 w-full">Ganti Sandi</button>
-        <button id="sidebar-logout-button" type="button" class="btn-secondary btn-sm mt-3 w-full">Keluar</button>
       </div>
     </aside>
 
@@ -263,8 +271,8 @@
           <div id="mobile-drawer-branding" class="flex min-w-0 items-center gap-3">
             <img id="mobile-drawer-logo" src="" alt="Logo Sekolah" class="hidden h-9 w-9 object-contain">
             <div id="mobile-drawer-branding-text" class="min-w-0">
-              <p id="mobile-drawer-nama-aplikasi" class="truncate text-sm font-bold text-brand-700">SI-WALI</p>
-              <p id="mobile-drawer-nama-sekolah" class="truncate text-xs text-slate-500">Nama Sekolah</p>
+              <p id="mobile-drawer-nama-aplikasi" class="break-words text-xs font-bold leading-snug text-brand-700">SI-WALI</p>
+              <p id="mobile-drawer-nama-sekolah" class="mt-0.5 break-words text-[11px] leading-snug text-slate-500">Nama Sekolah</p>
             </div>
           </div>
           <button id="mobile-drawer-close-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup menu">
@@ -275,6 +283,7 @@
         <nav id="mobile-nav" class="mt-3 flex-1 space-y-1 overflow-y-auto px-3" aria-label="Menu utama mobile">
           <button id="mobile-nav-dashboard" type="button" class="nav-link" data-nav-page="dashboard">Dashboard</button>
           <button id="mobile-nav-murid" type="button" class="nav-link" data-nav-page="murid">Data Murid</button>
+          <button id="mobile-nav-perwalian" type="button" class="nav-link" data-nav-page="perwalian" data-role="GURU_WALI,WALI_KELAS,KEPALA_SEKOLAH,SUPER_ADMIN">Perwalian Kelas</button>
           <button id="mobile-nav-jurnal" type="button" class="nav-link" data-nav-page="jurnal" data-role="GURU_WALI,KEPALA_SEKOLAH">Jurnal Perwalian</button>
           <button id="mobile-nav-pemantauan" type="button" class="nav-link" data-nav-page="pemantauan" data-role="GURU_WALI,KEPALA_SEKOLAH">Pemantauan 4 Aspek</button>
           <button id="mobile-nav-kasus" type="button" class="nav-link" data-nav-page="kasus" data-role="GURU_WALI,WALI_KELAS,GURU_BK,KEPALA_SEKOLAH">Kasus &amp; Penanganan</button>
@@ -284,15 +293,22 @@
           <button id="mobile-nav-laporan" type="button" class="nav-link" data-nav-page="laporan" data-role="GURU_WALI,KEPALA_SEKOLAH">Laporan Akhir Semester</button>
           <button id="mobile-nav-pengaturan" type="button" class="nav-link" data-nav-page="pengaturan" data-role="SUPER_ADMIN">Pengaturan</button>
         </nav>
-        <div id="mobile-drawer-user" class="border-t border-slate-200 p-4">
-          <p id="mobile-drawer-user-nama" class="truncate text-sm font-medium">Nama Pengguna</p>
-          <p id="mobile-drawer-user-roles" class="truncate text-xs text-slate-500">Role</p>
-          <div id="mobile-peran-wrapper" class="mt-3 hidden">
-            <label for="mobile-peran-select" class="form-label text-xs">Masuk sebagai</label>
-            <select id="mobile-peran-select" class="form-input py-1.5 text-sm"></select>
+        <div id="mobile-drawer-user" class="relative border-t border-slate-200 px-3 py-3">
+          <div id="mobile-peran-menu" class="absolute bottom-full left-3 right-3 z-40 mb-1 hidden rounded-lg border border-slate-200 bg-white p-1 shadow-lg" role="menu" aria-label="Pilih peran">
+            <p id="mobile-peran-menu-title" class="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Masuk sebagai</p>
+            <div id="mobile-peran-list"></div>
           </div>
-          <button id="mobile-ganti-sandi-button" type="button" class="btn-secondary btn-sm mt-3 w-full">Ganti Sandi</button>
-          <button id="mobile-logout-button" type="button" class="btn-secondary btn-sm mt-3 w-full">Keluar</button>
+          <div id="mobile-drawer-user-info" class="flex items-center gap-2">
+            <div id="mobile-drawer-user-text" class="min-w-0 flex-1">
+              <p id="mobile-drawer-user-nama" class="break-words text-sm font-medium leading-tight">Nama Pengguna</p>
+              <button id="mobile-peran-button" type="button" class="flex max-w-full items-center gap-1 rounded text-left text-xs text-slate-500 disabled:cursor-default" aria-haspopup="menu" aria-expanded="false" aria-controls="mobile-peran-menu" disabled>
+                <span id="mobile-drawer-user-roles" class="truncate">Role</span>
+                <span id="mobile-peran-icon" class="hidden flex-none rounded bg-brand-50 p-0.5 text-brand-600" title="Pindah peran"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg></span>
+              </button>
+            </div>
+            <button id="mobile-ganti-sandi-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-brand-700" title="Ganti Sandi" aria-label="Ganti Sandi"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M18 5l2 2"/></svg></button>
+            <button id="mobile-logout-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-red-600" title="Keluar" aria-label="Keluar"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg></button>
+          </div>
         </div>
       </div>
     </div>
@@ -413,6 +429,64 @@
             </table>
           </div>
           <div id="murid-empty-state" class="empty-state mt-4 hidden">Belum ada data murid yang dapat ditampilkan.</div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: PERWALIAN KELAS (v1.5)
+             Guru Wali memilih murid dampingan. Wali Kelas melihat sebaran.
+             =============================================================== -->
+        <section id="page-perwalian" class="app-page hidden" data-page-title="Perwalian Kelas">
+          <div id="perwalian-info" class="info-box mb-4"></div>
+          <div id="perwalian-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+            <div id="perwalian-filter-rombel-group" class="w-48">
+              <label for="perwalian-filter-rombel" class="form-label">Kelas</label>
+              <select id="perwalian-filter-rombel" class="form-input"></select>
+            </div>
+            <div id="perwalian-filter-status-group" class="w-52">
+              <label for="perwalian-filter-status" class="form-label">Tampilkan</label>
+              <select id="perwalian-filter-status" class="form-input">
+                <option value="">Semua murid</option>
+                <option value="BELUM">Belum punya Guru Wali</option>
+                <option value="SAYA">Dampingan saya</option>
+                <option value="LAIN">Didampingi guru lain</option>
+              </select>
+            </div>
+            <div id="perwalian-filter-search-group" class="min-w-[200px] flex-1">
+              <label for="perwalian-filter-search" class="form-label">Cari</label>
+              <input id="perwalian-filter-search" type="search" class="form-input" placeholder="Nama atau NIS">
+            </div>
+            <button id="perwalian-refresh-button" type="button" class="btn-secondary">Muat Ulang</button>
+          </div>
+          <div id="perwalian-summary" class="mb-4 grid grid-cols-3 gap-4">
+            <div id="perwalian-summary-total-card" class="stat-card"><p class="stat-label">Murid di kelas</p><p id="perwalian-summary-total" class="stat-value text-slate-800">0</p></div>
+            <div id="perwalian-summary-terdampingi-card" class="stat-card"><p class="stat-label">Sudah punya Guru Wali</p><p id="perwalian-summary-terdampingi" class="stat-value text-emerald-700">0</p></div>
+            <div id="perwalian-summary-belum-card" class="stat-card"><p class="stat-label">Belum punya Guru Wali</p><p id="perwalian-summary-belum" class="stat-value text-amber-600">0</p></div>
+          </div>
+          <div id="perwalian-sebaran-card" class="card mb-4 p-4">
+            <h3 id="perwalian-sebaran-title" class="mb-2 text-sm font-semibold">Sebaran Guru Wali <span id="perwalian-wali-kelas" class="font-normal text-slate-500"></span></h3>
+            <ul id="perwalian-sebaran-list" class="flex flex-wrap gap-2 text-sm"></ul>
+            <p id="perwalian-sebaran-empty" class="hidden text-sm text-slate-500">Belum ada murid di kelas ini yang punya Guru Wali.</p>
+          </div>
+          <div id="perwalian-pilih-bar" class="card mb-4 hidden flex-wrap items-center justify-between gap-3 p-4">
+            <label for="perwalian-pilih-semua" class="flex items-center gap-2 text-sm"><input id="perwalian-pilih-semua" type="checkbox" class="h-4 w-4 rounded border-slate-300">Centang semua murid yang belum punya Guru Wali</label>
+            <button id="perwalian-pilih-button" type="button" class="btn-primary" disabled>Jadikan Dampingan Saya (0)</button>
+          </div>
+          <div id="perwalian-table-wrapper" class="card overflow-x-auto">
+            <table id="perwalian-table" class="min-w-full divide-y divide-slate-200">
+              <thead id="perwalian-table-head" class="table-head">
+                <tr>
+                  <th id="perwalian-head-pilih" class="w-10 px-4 py-3"><span class="sr-only">Pilih</span></th>
+                  <th class="px-4 py-3">NIS</th>
+                  <th class="px-4 py-3">Nama Murid</th>
+                  <th class="px-4 py-3">L/P</th>
+                  <th class="px-4 py-3">Guru Wali</th>
+                  <th class="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="perwalian-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="perwalian-empty-state" class="empty-state mt-4 hidden">Tidak ada murid untuk ditampilkan.</div>
         </section>
 
         <!-- ===============================================================
@@ -768,6 +842,7 @@
             <button id="pengaturan-tab-pengguna" type="button" class="tab-button" data-tab-target="pengaturan-panel-pengguna" role="tab">Pengguna</button>
             <button id="pengaturan-tab-akademik" type="button" class="tab-button" data-tab-target="pengaturan-panel-akademik" role="tab">Tahun Ajaran &amp; Kelas</button>
             <button id="pengaturan-tab-penugasan" type="button" class="tab-button" data-tab-target="pengaturan-panel-penugasan" role="tab">Penugasan Guru Wali</button>
+            <button id="pengaturan-tab-impor" type="button" class="tab-button" data-tab-target="pengaturan-panel-impor" role="tab">Impor Data</button>
           </div>
 
           <!-- Panel Identitas Sekolah dan Config -->
@@ -883,6 +958,56 @@
               <h3 id="penugasan-tanpa-wali-title" class="mb-3 font-semibold text-amber-700">Murid Aktif Tanpa Guru Wali</h3>
               <ul id="penugasan-tanpa-wali-list" class="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3"></ul>
               <p id="penugasan-tanpa-wali-empty" class="hidden text-sm text-slate-500">Semua murid aktif sudah memiliki Guru Wali.</p>
+            </div>
+          </div>
+          <!-- Panel Impor Data (v1.5) -->
+          <div id="pengaturan-panel-impor" class="tab-panel hidden space-y-4" data-tab-group="pengaturan">
+            <div id="impor-urutan" class="info-box">
+              <p class="font-medium">Urutan impor yang disarankan</p>
+              <ol class="mt-1 list-decimal space-y-0.5 pl-5 text-sm">
+                <li>Pengguna (guru dan perannya)</li>
+                <li>Kelas (butuh tahun ajaran aktif)</li>
+                <li>Murid (kolom kelas harus sama dengan nama kelas)</li>
+                <li>Penugasan Guru Wali (opsional, guru juga bisa memilih sendiri)</li>
+              </ol>
+            </div>
+            <div id="impor-card" class="card space-y-4 p-5">
+              <div class="grid gap-4 md:grid-cols-2">
+                <div>
+                  <label for="impor-jenis" class="form-label">Jenis data</label>
+                  <select id="impor-jenis" class="form-input">
+                    <option value="PENGGUNA">1. Pengguna</option>
+                    <option value="KELAS">2. Kelas</option>
+                    <option value="MURID">3. Murid</option>
+                    <option value="PENUGASAN">4. Penugasan Guru Wali</option>
+                  </select>
+                </div>
+                <div class="flex items-end">
+                  <button id="impor-template-button" type="button" class="btn-secondary">Unduh Templat</button>
+                </div>
+              </div>
+              <div id="impor-petunjuk" class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700"></div>
+              <div>
+                <label for="impor-file" class="form-label">Berkas (.xlsx atau .csv)</label>
+                <input id="impor-file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-input">
+                <p id="impor-file-hint" class="form-hint">Excel atau Google Sheets: simpan sebagai .xlsx, atau File &gt; Download &gt; CSV. Hanya sheet pertama yang dibaca.</p>
+              </div>
+              <div id="impor-preview-wrapper" class="hidden">
+                <p id="impor-preview" class="mb-2 text-sm font-medium text-slate-700"></p>
+                <div class="max-h-64 overflow-auto rounded-lg border border-slate-200">
+                  <table id="impor-preview-table" class="min-w-full divide-y divide-slate-200 text-xs">
+                    <thead id="impor-preview-head" class="bg-slate-50 text-left"></thead>
+                    <tbody id="impor-preview-body" class="divide-y divide-slate-100"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div id="impor-error" class="error-box hidden"></div>
+              <p id="impor-progress" class="hidden text-sm text-brand-700"></p>
+              <div id="impor-result" class="hidden rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"></div>
+              <div class="flex flex-wrap gap-2">
+                <button id="impor-submit-button" type="button" class="btn-primary" disabled>Impor Sekarang</button>
+                <button id="impor-sandi-download-button" type="button" class="btn-secondary hidden">Unduh Daftar Sandi Sementara</button>
+              </div>
             </div>
           </div>
         </section>
@@ -2146,6 +2271,6 @@
   </script>
 
   <!-- Logika aplikasi. Naikkan angka ?v= setiap kali app.js diganti agar browser tidak memakai salinan lama. -->
-  <script src="app.js?v=1.4.0" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
+  <script src="app.js?v=1.5.1" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
 </body>
 </html>
