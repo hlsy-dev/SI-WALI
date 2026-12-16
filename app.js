@@ -4216,7 +4216,7 @@
     var domain = State.branding && String(State.branding.ALLOWED_DOMAIN || '').toLowerCase();
     var host = payload.email.split('@')[1] || '';
     if (domain && host !== domain && host.slice(-(domain.length + 1)) !== '.' + domain) {
-      showError('pengguna-form-error', 'Email harus berdomain @' + domain + ' atau subdomainnya, misalnya @guru.smp.' + domain + '.');
+      showError('pengguna-form-error', 'Email harus berdomain @' + domain + ' atau subdomainnya, misalnya @guru.sma.' + domain + '.');
       return;
     }
     if (!penggunaLama && !sandiBaru) {
