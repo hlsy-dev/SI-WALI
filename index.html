@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <!--
   =====================================================================
-  SI-WALI — index.html v1.5.1 (impor data, pilih murid perwalian, sebaran perwalian,
-  sidebar ringkas: tombol ikon, ikon pindah peran, nama aplikasi tampil utuh)
-  Pasangan: Code.gs v1.5.1 (backend) dan app.js v1.5.1 (logika frontend)
+  SI-WALI — index.html v1.6 (jurnal tugas siswa harian, tembusan dan tindak lanjut
+  Wali Kelas; impor data; pilih murid perwalian; sidebar ringkas)
+  Pasangan: Code.gs v1.6.0 (backend) dan app.js v1.6 (logika frontend)
 
   Konvensi untuk app.js
   - Halaman: <section id="page-NAMA" class="app-page hidden">.
-    Nama halaman: dashboard, murid, perwalian, jurnal, pemantauan, kasus, rujukan, koordinasi, agenda, laporan, pengaturan.
+    Nama halaman: dashboard, murid, perwalian, tugas, jurnal, pemantauan, kasus, rujukan, koordinasi, agenda, laporan, pengaturan.
   - Tombol navigasi: data-nav-page="NAMA" (sidebar dan drawer mobile).
   - Modal: <div id="modal-NAMA" class="modal hidden">. Tombol tutup memakai data-close-modal="modal-NAMA".
   - Tab: tombol data-tab-target="ID-PANEL" dalam satu data-tab-group.
@@ -194,6 +194,10 @@
           <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M6 21v-1a6 6 0 0 1 12 0v1"/><circle cx="4.5" cy="10" r="2"/><circle cx="19.5" cy="10" r="2"/></svg>
           <span>Perwalian Kelas</span>
         </button>
+        <button id="nav-tugas" type="button" class="nav-link" data-nav-page="tugas" data-role="GURU_WALI,WALI_KELAS,KEPALA_SEKOLAH">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6"/></svg>
+          <span>Jurnal Tugas Siswa</span>
+        </button>
         <button id="nav-jurnal" type="button" class="nav-link" data-nav-page="jurnal" data-role="GURU_WALI,KEPALA_SEKOLAH">
           <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4V4Z"/><path d="M8 9h8M8 13h6"/></svg>
           <span>Jurnal Perwalian</span>
@@ -284,6 +288,7 @@
           <button id="mobile-nav-dashboard" type="button" class="nav-link" data-nav-page="dashboard">Dashboard</button>
           <button id="mobile-nav-murid" type="button" class="nav-link" data-nav-page="murid">Data Murid</button>
           <button id="mobile-nav-perwalian" type="button" class="nav-link" data-nav-page="perwalian" data-role="GURU_WALI,WALI_KELAS,KEPALA_SEKOLAH,SUPER_ADMIN">Perwalian Kelas</button>
+          <button id="mobile-nav-tugas" type="button" class="nav-link" data-nav-page="tugas" data-role="GURU_WALI,WALI_KELAS,KEPALA_SEKOLAH">Jurnal Tugas Siswa</button>
           <button id="mobile-nav-jurnal" type="button" class="nav-link" data-nav-page="jurnal" data-role="GURU_WALI,KEPALA_SEKOLAH">Jurnal Perwalian</button>
           <button id="mobile-nav-pemantauan" type="button" class="nav-link" data-nav-page="pemantauan" data-role="GURU_WALI,KEPALA_SEKOLAH">Pemantauan 4 Aspek</button>
           <button id="mobile-nav-kasus" type="button" class="nav-link" data-nav-page="kasus" data-role="GURU_WALI,WALI_KELAS,GURU_BK,KEPALA_SEKOLAH">Kasus &amp; Penanganan</button>
@@ -353,6 +358,7 @@
             <div id="dashboard-card-kasus-terbuka" class="stat-card hidden"><p class="stat-label">Kasus Terbuka</p><p id="dashboard-value-kasus-terbuka" class="stat-value">0</p></div>
             <div id="dashboard-card-rujukan-berjalan" class="stat-card hidden"><p class="stat-label">Rujukan Berjalan</p><p id="dashboard-value-rujukan-berjalan" class="stat-value">0</p></div>
             <div id="dashboard-card-koordinasi-terbuka" class="stat-card hidden"><p class="stat-label">Koordinasi Terbuka</p><p id="dashboard-value-koordinasi-terbuka" class="stat-value">0</p></div>
+            <div id="dashboard-card-tembusan-tugas" class="stat-card hidden"><p class="stat-label">Tembusan Tugas Belum Ditindaklanjuti</p><p id="dashboard-value-tembusan-tugas" class="stat-value text-amber-600">0</p></div>
             <div id="dashboard-card-koordinasi-masuk" class="stat-card hidden"><p class="stat-label">Koordinasi Masuk</p><p id="dashboard-value-koordinasi-masuk" class="stat-value">0</p></div>
             <div id="dashboard-card-rujukan-baru" class="stat-card hidden"><p class="stat-label">Rujukan Baru</p><p id="dashboard-value-rujukan-baru" class="stat-value">0</p></div>
             <div id="dashboard-card-rujukan-ditangani" class="stat-card hidden"><p class="stat-label">Rujukan Ditangani</p><p id="dashboard-value-rujukan-ditangani" class="stat-value">0</p></div>
@@ -487,6 +493,200 @@
             </table>
           </div>
           <div id="perwalian-empty-state" class="empty-state mt-4 hidden">Tidak ada murid untuk ditampilkan.</div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: JURNAL TUGAS SISWA (v1.6)
+             Guru Wali: tugas harian + centang + rekap per murid.
+             Wali Kelas / Kepala Sekolah: tembusan murid yang belum mengerjakan.
+             =============================================================== -->
+        <section id="page-tugas" class="app-page hidden" data-page-title="Jurnal Tugas Siswa">
+
+          <!-- Tampilan Guru Wali -->
+          <div id="tugas-gw-view" data-role="GURU_WALI">
+            <div id="tugas-tabs" class="mb-4 flex overflow-x-auto border-b border-slate-200" data-tab-group="tugas" role="tablist">
+              <button id="tugas-tab-harian" type="button" class="tab-button tab-button-active" data-tab-target="tugas-panel-harian" role="tab">Tugas Harian</button>
+              <button id="tugas-tab-rekap" type="button" class="tab-button" data-tab-target="tugas-panel-rekap" role="tab">Rekap per Murid</button>
+            </div>
+
+            <!-- Panel: tugas harian -->
+            <div id="tugas-panel-harian" class="tab-panel" data-tab-group="tugas">
+              <div id="tugas-tanggal-bar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+                <div id="tugas-tanggal-group" class="w-48">
+                  <label for="tugas-tanggal" class="form-label">Tanggal</label>
+                  <input id="tugas-tanggal" type="date" class="form-input">
+                </div>
+                <div id="tugas-tanggal-nav" class="flex gap-2">
+                  <button id="tugas-tanggal-prev" type="button" class="btn-secondary" aria-label="Hari sebelumnya">&#8249;</button>
+                  <button id="tugas-tanggal-today" type="button" class="btn-secondary">Hari Ini</button>
+                  <button id="tugas-tanggal-next" type="button" class="btn-secondary" aria-label="Hari berikutnya">&#8250;</button>
+                </div>
+                <p id="tugas-tanggal-label" class="pb-2 text-sm font-medium text-slate-600"></p>
+              </div>
+
+              <div id="tugas-form-card" class="card mb-4 p-4">
+                <h3 id="tugas-form-title" class="mb-3 text-base font-semibold text-slate-800">Tugas Hari Ini</h3>
+                <form id="tugas-form" novalidate>
+                  <input id="tugas-form-id" type="hidden">
+                  <div class="grid gap-4 md:grid-cols-3">
+                    <div>
+                      <label for="tugas-form-jenis" class="form-label">Jenis Tugas <span class="text-red-600">*</span></label>
+                      <select id="tugas-form-jenis" class="form-input" required></select>
+                    </div>
+                    <div class="md:col-span-2">
+                      <label for="tugas-form-judul" class="form-label">Nama Tugas</label>
+                      <input id="tugas-form-judul" type="text" maxlength="200" class="form-input" placeholder="Contoh: Soal Matematika Bab 3 nomor 1-10">
+                    </div>
+                  </div>
+                  <div class="mt-4">
+                    <label for="tugas-form-uraian" class="form-label">Uraian / Petunjuk</label>
+                    <textarea id="tugas-form-uraian" rows="2" maxlength="2000" class="form-input" placeholder="Opsional. Misalnya sumber soal atau format pengumpulan."></textarea>
+                  </div>
+                  <div id="tugas-form-error" class="error-box mt-3 hidden"></div>
+                  <div id="tugas-form-actions" class="mt-4 flex flex-wrap gap-2">
+                    <button id="tugas-form-save-button" type="submit" class="btn-primary">Simpan Tugas</button>
+                    <button id="tugas-form-hapus-button" type="button" class="btn-secondary hidden">Hapus Tugas</button>
+                  </div>
+                </form>
+              </div>
+
+              <div id="tugas-cek-card" class="card hidden">
+                <div id="tugas-cek-header" class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4">
+                  <div>
+                    <h3 id="tugas-cek-title" class="text-base font-semibold text-slate-800">Centang Murid yang Sudah Mengerjakan</h3>
+                    <p id="tugas-cek-ringkasan" class="text-sm text-slate-500"></p>
+                  </div>
+                  <div id="tugas-cek-tools" class="flex flex-wrap gap-2">
+                    <button id="tugas-cek-semua-button" type="button" class="btn-secondary btn-sm">Centang Semua</button>
+                    <button id="tugas-cek-kosongkan-button" type="button" class="btn-secondary btn-sm">Kosongkan</button>
+                  </div>
+                </div>
+                <p id="tugas-cek-info" class="info-box mx-4 mt-4 hidden"></p>
+                <div id="tugas-cek-table-wrapper" class="overflow-x-auto">
+                  <table id="tugas-cek-table" class="min-w-full divide-y divide-slate-200">
+                    <thead id="tugas-cek-table-head" class="table-head">
+                      <tr>
+                        <th class="w-12 px-4 py-3">Sudah</th>
+                        <th class="px-4 py-3">Murid</th>
+                        <th class="px-4 py-3">Kelas</th>
+                        <th class="px-4 py-3">Catatan Guru Wali</th>
+                        <th class="px-4 py-3">Tindak Lanjut Wali Kelas</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tugas-cek-table-body" class="divide-y divide-slate-100"></tbody>
+                  </table>
+                </div>
+                <div id="tugas-cek-footer" class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-4">
+                  <p id="tugas-cek-hint" class="text-xs text-slate-500">Murid yang tidak dicentang tercatat belum mengerjakan dan ditembuskan ke Wali Kelas.</p>
+                  <button id="tugas-cek-save-button" type="button" class="btn-primary">Simpan Centang</button>
+                </div>
+              </div>
+              <div id="tugas-cek-empty" class="empty-state hidden">Simpan tugas lebih dulu, lalu centang murid yang sudah mengerjakan.</div>
+            </div>
+
+            <!-- Panel: rekap per murid -->
+            <div id="tugas-panel-rekap" class="tab-panel hidden" data-tab-group="tugas">
+              <div id="tugas-rekap-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+                <div id="tugas-rekap-dari-group" class="w-44">
+                  <label for="tugas-rekap-dari" class="form-label">Dari</label>
+                  <input id="tugas-rekap-dari" type="date" class="form-input">
+                </div>
+                <div id="tugas-rekap-sampai-group" class="w-44">
+                  <label for="tugas-rekap-sampai" class="form-label">Sampai</label>
+                  <input id="tugas-rekap-sampai" type="date" class="form-input">
+                </div>
+                <label id="tugas-rekap-hanya-belum-group" for="tugas-rekap-hanya-belum" class="flex items-center gap-2 pb-2 text-sm text-slate-600">
+                  <input id="tugas-rekap-hanya-belum" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-brand-600" checked>
+                  Hanya murid yang pernah tidak mengerjakan
+                </label>
+                <button id="tugas-rekap-tampil-button" type="button" class="btn-primary">Tampilkan</button>
+                <p id="tugas-rekap-periode" class="w-full text-xs text-slate-500">Kosongkan tanggal untuk melihat semester aktif.</p>
+              </div>
+              <div id="tugas-rekap-table-wrapper" class="card mb-4 overflow-x-auto">
+                <table id="tugas-rekap-table" class="min-w-full divide-y divide-slate-200">
+                  <thead id="tugas-rekap-table-head" class="table-head">
+                    <tr>
+                      <th class="px-4 py-3">Murid</th>
+                      <th class="px-4 py-3 text-center">Tugas</th>
+                      <th class="px-4 py-3 text-center">Dikerjakan</th>
+                      <th class="px-4 py-3 text-center">Tidak</th>
+                      <th class="px-4 py-3 text-center">Ketuntasan</th>
+                      <th class="px-4 py-3">Tanggal Tidak Mengerjakan</th>
+                      <th class="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tugas-rekap-table-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+              <div id="tugas-rekap-empty" class="empty-state mb-4 hidden">Belum ada data untuk periode ini.</div>
+              <h3 id="tugas-riwayat-title" class="mb-2 text-base font-semibold text-slate-800">Riwayat Tugas</h3>
+              <div id="tugas-riwayat-table-wrapper" class="card overflow-x-auto">
+                <table id="tugas-riwayat-table" class="min-w-full divide-y divide-slate-200">
+                  <thead id="tugas-riwayat-table-head" class="table-head">
+                    <tr>
+                      <th class="px-4 py-3">Tanggal</th>
+                      <th class="px-4 py-3">Jenis</th>
+                      <th class="px-4 py-3">Tugas</th>
+                      <th class="px-4 py-3 text-center">Sudah</th>
+                      <th class="px-4 py-3 text-center">Belum</th>
+                      <th class="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tugas-riwayat-table-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+              <div id="tugas-riwayat-empty" class="empty-state mt-4 hidden">Belum ada tugas.</div>
+            </div>
+          </div>
+
+          <!-- Tampilan Wali Kelas dan Kepala Sekolah: tembusan -->
+          <div id="tugas-wk-view" data-role="WALI_KELAS,KEPALA_SEKOLAH">
+            <p id="tugas-wk-info" class="info-box mb-4">Daftar ini berisi tembusan dari Guru Wali untuk murid yang belum mengerjakan tugas harian.</p>
+            <div id="tugas-wk-summary" class="mb-4 grid grid-cols-3 gap-4">
+              <div id="tugas-wk-summary-total-card" class="stat-card"><p class="stat-label">Total Tembusan</p><p id="tugas-wk-summary-total" class="stat-value">0</p></div>
+              <div id="tugas-wk-summary-belum-card" class="stat-card"><p class="stat-label">Belum Ditindaklanjuti</p><p id="tugas-wk-summary-belum" class="stat-value text-amber-600">0</p></div>
+              <div id="tugas-wk-summary-sudah-card" class="stat-card"><p class="stat-label">Sudah Ditindaklanjuti</p><p id="tugas-wk-summary-sudah" class="stat-value text-emerald-700">0</p></div>
+            </div>
+            <div id="tugas-wk-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+              <div id="tugas-wk-rombel-group" class="w-44">
+                <label for="tugas-wk-rombel" class="form-label">Kelas</label>
+                <select id="tugas-wk-rombel" class="form-input"><option value="">Semua kelas</option></select>
+              </div>
+              <div id="tugas-wk-status-group" class="w-52">
+                <label for="tugas-wk-status" class="form-label">Status</label>
+                <select id="tugas-wk-status" class="form-input">
+                  <option value="BELUM_DITINDAK">Belum ditindaklanjuti</option>
+                  <option value="SUDAH_DITINDAK">Sudah ditindaklanjuti</option>
+                  <option value="">Semua</option>
+                </select>
+              </div>
+              <div id="tugas-wk-dari-group" class="w-44">
+                <label for="tugas-wk-dari" class="form-label">Dari</label>
+                <input id="tugas-wk-dari" type="date" class="form-input">
+              </div>
+              <div id="tugas-wk-sampai-group" class="w-44">
+                <label for="tugas-wk-sampai" class="form-label">Sampai</label>
+                <input id="tugas-wk-sampai" type="date" class="form-input">
+              </div>
+              <button id="tugas-wk-refresh-button" type="button" class="btn-secondary">Muat Ulang</button>
+            </div>
+            <div id="tugas-wk-table-wrapper" class="card overflow-x-auto">
+              <table id="tugas-wk-table" class="min-w-full divide-y divide-slate-200">
+                <thead id="tugas-wk-table-head" class="table-head">
+                  <tr>
+                    <th class="px-4 py-3">Tanggal</th>
+                    <th class="px-4 py-3">Murid</th>
+                    <th class="px-4 py-3">Tugas</th>
+                    <th class="px-4 py-3">Guru Wali</th>
+                    <th class="px-4 py-3">Tindak Lanjut</th>
+                    <th class="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tugas-wk-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+            <div id="tugas-wk-empty" class="empty-state mt-4 hidden">Tidak ada tembusan.</div>
+          </div>
         </section>
 
         <!-- ===============================================================
@@ -1836,6 +2036,33 @@
     </div>
   </div>
 
+  <!-- 9b-5. Tindak lanjut Wali Kelas untuk tugas yang belum dikerjakan (v1.6) -->
+  <div id="modal-tugas-tl" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="tugas-tl-title">
+    <div class="modal-panel max-w-lg">
+      <div class="modal-header">
+        <h3 id="tugas-tl-title" class="text-lg font-semibold">Tindak Lanjut Wali Kelas</h3>
+        <button id="modal-tugas-tl-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-tugas-tl" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="tugas-tl-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="tugas-tl-tugas-id" type="hidden">
+          <input id="tugas-tl-murid-id" type="hidden">
+          <div id="tugas-tl-info" class="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700"></div>
+          <div id="tugas-tl-riwayat" class="hidden text-sm"></div>
+          <div><label for="tugas-tl-tindakan" class="form-label">Tindak Lanjut <span class="text-red-600">*</span></label><select id="tugas-tl-tindakan" class="form-input" required></select></div>
+          <div><label for="tugas-tl-catatan" class="form-label">Catatan</label><textarea id="tugas-tl-catatan" rows="3" maxlength="1000" class="form-input" placeholder="Opsional. Wajib bila memilih Lainnya."></textarea></div>
+          <div id="tugas-tl-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="tugas-tl-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-tugas-tl">Batal</button>
+          <button id="tugas-tl-save-button" type="submit" class="btn-primary">Simpan Tindak Lanjut</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- =================================================================
        10. MODAL PENGATURAN (SUPER_ADMIN)
        ================================================================= -->
@@ -2271,6 +2498,6 @@
   </script>
 
   <!-- Logika aplikasi. Naikkan angka ?v= setiap kali app.js diganti agar browser tidak memakai salinan lama. -->
-  <script src="app.js?v=1.5.1" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
+  <script src="app.js?v=1.6.0" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
 </body>
 </html>
