@@ -4169,7 +4169,7 @@
       var cb = byId('pengguna-form-role-' + r);
       if (cb) cb.checked = roles.indexOf(r) !== -1;
     });
-    if (!u && State.branding && State.branding.ALLOWED_DOMAIN) emailEl.placeholder = 'nama@guru.smp.' + State.branding.ALLOWED_DOMAIN;
+    if (!u && State.branding && State.branding.ALLOWED_DOMAIN) emailEl.placeholder = 'nama@guru.sma.' + State.branding.ALLOWED_DOMAIN;
     setValue('pengguna-form-sandi', '');
     var diriSendiri = !!(u && State.user && u.email === State.user.email);
     var sandiInput = byId('pengguna-form-sandi');
