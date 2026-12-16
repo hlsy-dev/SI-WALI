@@ -1,0 +1,2068 @@
+<!DOCTYPE html>
+<!--
+  =====================================================================
+  SI-WALI — index.html (Tahap 2 + Kasus dan Agenda + akun cadangan v1.3)
+  Pasangan: Code.gs v1.3.0 (backend) dan app.js v1.3 (logika frontend)
+
+  Konvensi untuk app.js
+  - Halaman: <section id="page-NAMA" class="app-page hidden">.
+    Nama halaman: dashboard, murid, jurnal, pemantauan, kasus, rujukan, koordinasi, agenda, laporan, pengaturan.
+  - Tombol navigasi: data-nav-page="NAMA" (sidebar dan drawer mobile).
+  - Modal: <div id="modal-NAMA" class="modal hidden">. Tombol tutup memakai data-close-modal="modal-NAMA".
+  - Tab: tombol data-tab-target="ID-PANEL" dalam satu data-tab-group.
+  - Elemen khusus role: data-role="ROLE1,ROLE2". app.js menyembunyikan bila role tidak cocok.
+  - localStorage:
+      siwali_branding   → JSON { NAMA_SEKOLAH, NAMA_APLIKASI, LOGO_BASE64, BRANDING_VERSION }
+      siwali_webapp_url → URL Web App Apps Script (/exec)
+  =====================================================================
+-->
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>SI-WALI</title>
+  <link rel="icon" id="app-favicon" href="data:,">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef6ff', 100: '#d9eaff', 200: '#bcdaff', 300: '#8ec2ff', 400: '#599fff',
+              500: '#337cfc', 600: '#1d5ef1', 700: '#1549de', 800: '#183db4', 900: '#1a378e'
+            }
+          },
+          keyframes: {
+            softpulse: { '0%, 100%': { transform: 'scale(1)', opacity: '1' }, '50%': { transform: 'scale(1.06)', opacity: '0.85' } }
+          },
+          animation: { softpulse: 'softpulse 2.2s ease-in-out infinite' }
+        }
+      }
+    };
+  </script>
+  <style type="text/tailwindcss">
+    @layer components {
+      .form-label { @apply block text-sm font-medium text-slate-700 mb-1; }
+      .form-input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200 disabled:bg-slate-100; }
+      .form-hint { @apply mt-1 text-xs text-slate-500; }
+      .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60; }
+      .btn-primary { @apply btn bg-brand-600 text-white hover:bg-brand-700 focus:ring-brand-400; }
+      .btn-secondary { @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-slate-300; }
+      .btn-danger { @apply btn bg-red-600 text-white hover:bg-red-700 focus:ring-red-400; }
+      .btn-success { @apply btn bg-emerald-600 text-white hover:bg-emerald-700 focus:ring-emerald-400; }
+      .btn-sm { @apply px-3 py-1.5 text-xs; }
+      .card { @apply rounded-xl border border-slate-200 bg-white shadow-sm; }
+      .nav-link { @apply flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-600 hover:bg-brand-50 hover:text-brand-700; }
+      .nav-link-active { @apply bg-brand-600 text-white hover:bg-brand-600 hover:text-white; }
+      .tab-button { @apply whitespace-nowrap border-b-2 border-transparent px-4 py-2 text-sm font-medium text-slate-500 hover:text-brand-700; }
+      .tab-button-active { @apply border-brand-600 text-brand-700; }
+      .table-head { @apply bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
+      .table-cell { @apply px-4 py-3 text-sm text-slate-700 align-top; }
+      .badge { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium; }
+      .modal { @apply fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 sm:p-8; }
+      .modal-panel { @apply relative w-full rounded-2xl bg-white shadow-xl; }
+      .modal-header { @apply flex items-center justify-between border-b border-slate-200 px-6 py-4; }
+      .modal-body { @apply px-6 py-5; }
+      .modal-footer { @apply flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 px-6 py-4; }
+      .section-title { @apply mb-3 mt-2 text-sm font-semibold uppercase tracking-wide text-brand-700; }
+      .stat-card { @apply card p-4; }
+      .stat-label { @apply text-xs font-medium uppercase tracking-wide text-slate-500; }
+      .stat-value { @apply mt-1 text-2xl font-bold text-slate-800; }
+      .empty-state { @apply rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500; }
+      .error-box { @apply rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700; }
+      .info-box { @apply rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800; }
+      .detail-label { @apply text-xs font-medium uppercase tracking-wide text-slate-500; }
+      .detail-value { @apply mt-0.5 whitespace-pre-line text-sm text-slate-800; }
+    }
+  </style>
+
+  <!-- Google Identity Services -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+
+<body class="min-h-screen bg-slate-100 font-sans text-slate-800 antialiased">
+
+  <!-- =================================================================
+       1. SPLASH / LOADING SCREEN (FR-BRD-07, FR-BRD-08)
+       ================================================================= -->
+  <div id="splash-screen" class="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-gradient-to-b from-brand-700 to-brand-900 px-6 text-center text-white">
+    <div id="splash-logo-wrapper" class="mb-6 flex h-28 w-28 items-center justify-center rounded-full bg-white/95 shadow-2xl animate-softpulse">
+      <img id="splash-logo" src="" alt="Logo Sekolah" class="hidden h-20 w-20 object-contain">
+      <svg id="splash-logo-placeholder" class="h-14 w-14 text-brand-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/>
+      </svg>
+    </div>
+    <h1 id="splash-nama-sekolah" class="text-xl font-bold uppercase tracking-wide sm:text-2xl">Nama Sekolah</h1>
+    <p id="splash-nama-aplikasi" class="mt-1 text-sm text-brand-100 sm:text-base">SI-WALI (Sistem Informasi Guru Wali)</p>
+    <div id="splash-progress-track" class="mt-8 h-1.5 w-56 overflow-hidden rounded-full bg-white/20">
+      <div id="splash-progress-bar" class="h-full w-1/4 rounded-full bg-white transition-all duration-500"></div>
+    </div>
+    <p id="splash-status-text" class="mt-4 text-sm text-brand-100">Memuat data portofolio Guru Wali...</p>
+    <button id="splash-retry-button" type="button" class="btn mt-6 hidden bg-white text-brand-700 hover:bg-brand-50">Coba Lagi</button>
+    <button id="splash-open-settings-button" type="button" class="mt-3 hidden text-xs text-brand-100 underline">Ubah Web App URL</button>
+  </div>
+
+  <!-- =================================================================
+       2. HALAMAN LOGIN (Google Identity Services + Web App URL)
+       ================================================================= -->
+  <div id="login-screen" class="hidden min-h-screen items-center justify-center bg-gradient-to-br from-brand-50 via-white to-slate-100 px-4 py-10">
+    <div id="login-card" class="card w-full max-w-md p-8">
+      <div id="login-branding" class="flex flex-col items-center text-center">
+        <div id="login-logo-wrapper" class="mb-4 flex h-24 w-24 items-center justify-center rounded-full bg-brand-50 ring-4 ring-brand-100">
+          <img id="login-logo" src="" alt="Logo Sekolah" class="hidden h-20 w-20 object-contain">
+          <svg id="login-logo-placeholder" class="h-12 w-12 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/>
+          </svg>
+        </div>
+        <h1 id="login-nama-sekolah" class="text-lg font-bold uppercase text-slate-800">Nama Sekolah</h1>
+        <p id="login-nama-aplikasi" class="text-sm text-slate-500">SI-WALI (Sistem Informasi Guru Wali)</p>
+      </div>
+
+      <div id="login-body" class="mt-8">
+        <!-- Form utama: email + sandi -->
+        <form id="login-sandi-form" class="space-y-3" novalidate>
+          <div><label for="login-sandi-email" class="form-label">Email</label><input id="login-sandi-email" type="email" class="form-input" autocomplete="username" spellcheck="false" placeholder="nama@guru.smp.belajar.id"></div>
+          <div><label for="login-sandi-password" class="form-label">Sandi</label><input id="login-sandi-password" type="password" class="form-input" autocomplete="current-password" maxlength="128"></div>
+          <label for="login-sandi-show" class="flex items-center gap-2 text-xs text-slate-600"><input id="login-sandi-show" type="checkbox" class="h-4 w-4 rounded border-slate-300">Tampilkan sandi</label>
+          <div id="login-sandi-error" class="error-box hidden"></div>
+          <button id="login-sandi-submit-button" type="submit" class="btn-primary w-full">Masuk</button>
+        </form>
+        <div id="login-loading" class="mt-4 hidden items-center justify-center gap-2 text-sm text-slate-500">
+          <svg id="login-loading-spinner" class="h-4 w-4 animate-spin text-brand-600" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
+          <span id="login-loading-text">Memverifikasi akun...</span>
+        </div>
+        <div id="login-error" class="error-box mt-4 hidden"></div>
+
+        <!-- Akun belajar.id: satu tombol Google. Tampil hanya bila siap. -->
+        <div id="login-google-section" class="hidden">
+          <div id="login-divider" class="my-5 flex items-center gap-3 text-xs text-slate-400"><span class="h-px flex-1 bg-slate-200"></span><span>atau</span><span class="h-px flex-1 bg-slate-200"></span></div>
+          <div id="login-google-button" class="flex min-h-[44px] justify-center"></div>
+        </div>
+
+        <!-- Hanya untuk admin yang membuka ?koneksi=1 -->
+        <div id="login-webapp-missing" class="info-box mt-4 hidden">Web App URL belum diatur. Buka Pengaturan Koneksi di bawah.</div>
+      </div>
+
+      <div id="login-settings" class="mt-8 border-t border-slate-200 pt-4">
+        <button id="login-settings-toggle" type="button" class="flex w-full items-center justify-between text-sm font-medium text-slate-600 hover:text-brand-700" aria-expanded="false" aria-controls="login-settings-panel">
+          <span id="login-settings-toggle-text">Pengaturan Koneksi</span>
+          <svg id="login-settings-toggle-icon" class="h-4 w-4 transition" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.2 7.2a.75.75 0 0 1 1.06 0L10 10.94l3.74-3.74a.75.75 0 1 1 1.06 1.06l-4.27 4.27a.75.75 0 0 1-1.06 0L5.2 8.26a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
+        </button>
+        <div id="login-settings-panel" class="mt-4 hidden">
+          <label for="login-webapp-url-input" class="form-label">Web App URL</label>
+          <input id="login-webapp-url-input" type="url" class="form-input" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" spellcheck="false">
+          <p id="login-webapp-url-hint" class="form-hint">Salin dari Apps Script: Deploy &gt; Manage deployments &gt; Web app URL.</p>
+          <div id="login-webapp-url-actions" class="mt-3 flex gap-2">
+            <button id="login-webapp-url-test-button" type="button" class="btn-secondary btn-sm">Tes Koneksi</button>
+            <button id="login-webapp-url-save-button" type="button" class="btn-primary btn-sm">Simpan</button>
+          </div>
+          <p id="login-webapp-url-status" class="mt-2 text-xs"></p>
+        </div>
+      </div>
+    </div>
+    <p id="login-footer" class="absolute bottom-4 left-0 right-0 text-center text-xs text-slate-400">SI-WALI · Data dilindungi sesuai UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi</p>
+  </div>
+
+  <!-- =================================================================
+       3. KERANGKA APLIKASI (sidebar desktop, navbar mobile, konten)
+       ================================================================= -->
+  <div id="app-shell" class="hidden min-h-screen">
+
+    <!-- 3a. Sidebar desktop -->
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-30 hidden w-72 flex-col border-r border-slate-200 bg-white lg:flex">
+      <div id="sidebar-branding" class="flex items-center gap-3 border-b border-slate-200 px-5 py-5">
+        <div id="sidebar-logo-wrapper" class="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-brand-50">
+          <img id="sidebar-logo" src="" alt="Logo Sekolah" class="hidden h-11 w-11 object-contain">
+          <svg id="sidebar-logo-placeholder" class="h-7 w-7 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/></svg>
+        </div>
+        <div id="sidebar-branding-text" class="min-w-0">
+          <p id="sidebar-nama-aplikasi" class="truncate text-sm font-bold text-brand-700">SI-WALI</p>
+          <p id="sidebar-nama-sekolah" class="truncate text-xs text-slate-500">Nama Sekolah</p>
+        </div>
+      </div>
+      <div id="sidebar-tahun-ajaran" class="mx-5 mt-4 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        <span id="sidebar-tahun-ajaran-label" class="font-medium">Tahun Ajaran:</span>
+        <span id="sidebar-tahun-ajaran-value">-</span>
+      </div>
+      <nav id="sidebar-nav" class="mt-4 flex-1 space-y-1 overflow-y-auto px-3" aria-label="Menu utama">
+        <button id="nav-dashboard" type="button" class="nav-link" data-nav-page="dashboard">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12 12 3l9 9"/><path d="M5 10v10h14V10"/></svg>
+          <span>Dashboard</span>
+        </button>
+        <button id="nav-murid" type="button" class="nav-link" data-nav-page="murid">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7"/><path d="M17 11a3 3 0 1 0 0-6"/><path d="M22 21c0-3-1.7-5.4-4-6.4"/></svg>
+          <span>Data Murid</span>
+        </button>
+        <button id="nav-jurnal" type="button" class="nav-link" data-nav-page="jurnal" data-role="GURU_WALI,KEPALA_SEKOLAH">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4V4Z"/><path d="M8 9h8M8 13h6"/></svg>
+          <span>Jurnal Perwalian</span>
+        </button>
+        <button id="nav-pemantauan" type="button" class="nav-link" data-nav-page="pemantauan" data-role="GURU_WALI,KEPALA_SEKOLAH">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>
+          <span>Pemantauan 4 Aspek</span>
+        </button>
+        <button id="nav-kasus" type="button" class="nav-link" data-nav-page="kasus" data-role="GURU_WALI,WALI_KELAS,GURU_BK,KEPALA_SEKOLAH">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17h.01"/></svg>
+          <span>Kasus &amp; Penanganan</span>
+        </button>
+        <button id="nav-rujukan" type="button" class="nav-link" data-nav-page="rujukan" data-role="GURU_WALI,GURU_BK,KEPALA_SEKOLAH">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10Z"/></svg>
+          <span>Rujukan BK</span>
+        </button>
+        <button id="nav-koordinasi" type="button" class="nav-link" data-nav-page="koordinasi" data-role="GURU_WALI,WALI_KELAS,GURU_MAPEL,KEPALA_SEKOLAH">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10Z"/></svg>
+          <span>Koordinasi Walas/Ortu</span>
+        </button>
+        <button id="nav-agenda" type="button" class="nav-link" data-nav-page="agenda" data-role="GURU_WALI,GURU_BK,KEPALA_SEKOLAH">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8 15l2 2 4-4"/></svg>
+          <span>Agenda Tindak Lanjut</span>
+        </button>
+        <button id="nav-laporan" type="button" class="nav-link" data-nav-page="laporan" data-role="GURU_WALI,KEPALA_SEKOLAH">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>
+          <span>Laporan Akhir Semester</span>
+        </button>
+        <button id="nav-pengaturan" type="button" class="nav-link" data-nav-page="pengaturan" data-role="SUPER_ADMIN">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+          <span>Pengaturan</span>
+        </button>
+      </nav>
+      <div id="sidebar-user" class="border-t border-slate-200 p-4">
+        <div id="sidebar-user-info" class="flex items-center gap-3">
+          <img id="sidebar-user-foto" src="" alt="Foto Pengguna" class="hidden h-9 w-9 rounded-full object-cover">
+          <div id="sidebar-user-initial" class="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700">?</div>
+          <div id="sidebar-user-text" class="min-w-0 flex-1">
+            <p id="sidebar-user-nama" class="truncate text-sm font-medium text-slate-800">Nama Pengguna</p>
+            <p id="sidebar-user-roles" class="truncate text-xs text-slate-500">Role</p>
+          </div>
+        </div>
+        <button id="sidebar-ganti-sandi-button" type="button" class="btn-secondary btn-sm mt-3 hidden w-full">Ganti Sandi</button>
+        <button id="sidebar-logout-button" type="button" class="btn-secondary btn-sm mt-3 w-full">Keluar</button>
+      </div>
+    </aside>
+
+    <!-- 3b. Navbar mobile -->
+    <header id="mobile-navbar" class="sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
+      <button id="navbar-menu-button" type="button" class="rounded-lg p-2 text-slate-600 hover:bg-slate-100" aria-label="Buka menu" aria-controls="mobile-drawer">
+        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div id="navbar-logo-wrapper" class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-brand-50">
+        <img id="navbar-logo" src="" alt="Logo Sekolah" class="hidden h-8 w-8 object-contain">
+        <svg id="navbar-logo-placeholder" class="h-5 w-5 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/></svg>
+      </div>
+      <div id="navbar-branding-text" class="min-w-0 flex-1">
+        <p id="navbar-nama-aplikasi" class="truncate text-sm font-bold text-brand-700">SI-WALI</p>
+        <p id="navbar-nama-sekolah" class="truncate text-xs text-slate-500">Nama Sekolah</p>
+      </div>
+    </header>
+
+    <!-- 3c. Drawer menu mobile -->
+    <div id="mobile-drawer" class="fixed inset-0 z-40 hidden lg:hidden">
+      <div id="mobile-drawer-overlay" class="absolute inset-0 bg-slate-900/50"></div>
+      <div id="mobile-drawer-panel" class="absolute inset-y-0 left-0 flex w-72 flex-col bg-white shadow-xl">
+        <div id="mobile-drawer-header" class="flex items-center justify-between border-b border-slate-200 px-4 py-4">
+          <div id="mobile-drawer-branding" class="flex min-w-0 items-center gap-3">
+            <img id="mobile-drawer-logo" src="" alt="Logo Sekolah" class="hidden h-9 w-9 object-contain">
+            <div id="mobile-drawer-branding-text" class="min-w-0">
+              <p id="mobile-drawer-nama-aplikasi" class="truncate text-sm font-bold text-brand-700">SI-WALI</p>
+              <p id="mobile-drawer-nama-sekolah" class="truncate text-xs text-slate-500">Nama Sekolah</p>
+            </div>
+          </div>
+          <button id="mobile-drawer-close-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup menu">
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p id="mobile-drawer-tahun-ajaran" class="mx-4 mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">Tahun Ajaran: -</p>
+        <nav id="mobile-nav" class="mt-3 flex-1 space-y-1 overflow-y-auto px-3" aria-label="Menu utama mobile">
+          <button id="mobile-nav-dashboard" type="button" class="nav-link" data-nav-page="dashboard">Dashboard</button>
+          <button id="mobile-nav-murid" type="button" class="nav-link" data-nav-page="murid">Data Murid</button>
+          <button id="mobile-nav-jurnal" type="button" class="nav-link" data-nav-page="jurnal" data-role="GURU_WALI,KEPALA_SEKOLAH">Jurnal Perwalian</button>
+          <button id="mobile-nav-pemantauan" type="button" class="nav-link" data-nav-page="pemantauan" data-role="GURU_WALI,KEPALA_SEKOLAH">Pemantauan 4 Aspek</button>
+          <button id="mobile-nav-kasus" type="button" class="nav-link" data-nav-page="kasus" data-role="GURU_WALI,WALI_KELAS,GURU_BK,KEPALA_SEKOLAH">Kasus &amp; Penanganan</button>
+          <button id="mobile-nav-rujukan" type="button" class="nav-link" data-nav-page="rujukan" data-role="GURU_WALI,GURU_BK,KEPALA_SEKOLAH">Rujukan BK</button>
+          <button id="mobile-nav-koordinasi" type="button" class="nav-link" data-nav-page="koordinasi" data-role="GURU_WALI,WALI_KELAS,GURU_MAPEL,KEPALA_SEKOLAH">Koordinasi Walas/Ortu</button>
+          <button id="mobile-nav-agenda" type="button" class="nav-link" data-nav-page="agenda" data-role="GURU_WALI,GURU_BK,KEPALA_SEKOLAH">Agenda Tindak Lanjut</button>
+          <button id="mobile-nav-laporan" type="button" class="nav-link" data-nav-page="laporan" data-role="GURU_WALI,KEPALA_SEKOLAH">Laporan Akhir Semester</button>
+          <button id="mobile-nav-pengaturan" type="button" class="nav-link" data-nav-page="pengaturan" data-role="SUPER_ADMIN">Pengaturan</button>
+        </nav>
+        <div id="mobile-drawer-user" class="border-t border-slate-200 p-4">
+          <p id="mobile-drawer-user-nama" class="truncate text-sm font-medium">Nama Pengguna</p>
+          <p id="mobile-drawer-user-roles" class="truncate text-xs text-slate-500">Role</p>
+          <button id="mobile-ganti-sandi-button" type="button" class="btn-secondary btn-sm mt-3 hidden w-full">Ganti Sandi</button>
+          <button id="mobile-logout-button" type="button" class="btn-secondary btn-sm mt-3 w-full">Keluar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3d. Area konten -->
+    <main id="main-content" class="min-h-screen lg:pl-72">
+      <div id="page-header" class="border-b border-slate-200 bg-white px-4 py-5 sm:px-8">
+        <div id="page-header-inner" class="flex flex-wrap items-center justify-between gap-3">
+          <div id="page-header-text">
+            <h2 id="page-title" class="text-xl font-bold text-slate-800">Dashboard</h2>
+            <p id="page-subtitle" class="text-sm text-slate-500"></p>
+          </div>
+          <div id="global-loading-indicator" class="hidden items-center gap-2 text-sm text-slate-500">
+            <svg class="h-4 w-4 animate-spin text-brand-600" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
+            <span id="global-loading-text">Memuat...</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="page-container" class="px-4 py-6 sm:px-8">
+
+        <!-- ===============================================================
+             HALAMAN: DASHBOARD
+             =============================================================== -->
+        <section id="page-dashboard" class="app-page hidden" data-page-title="Dashboard">
+          <div id="dashboard-greeting-card" class="card mb-6 flex flex-wrap items-center justify-between gap-4 p-5">
+            <div id="dashboard-greeting-text">
+              <p id="dashboard-greeting" class="text-lg font-semibold text-slate-800">Selamat datang</p>
+              <p id="dashboard-periode" class="text-sm text-slate-500">Tahun Ajaran - · Semester -</p>
+            </div>
+            <div id="dashboard-quick-actions" class="flex flex-wrap gap-2">
+              <button id="dashboard-quick-jurnal-button" type="button" class="btn-primary btn-sm" data-role="GURU_WALI">+ Jurnal Perwalian</button>
+              <button id="dashboard-quick-pemantauan-button" type="button" class="btn-secondary btn-sm" data-role="GURU_WALI">Isi Pemantauan</button>
+              <button id="dashboard-quick-rujukan-button" type="button" class="btn-secondary btn-sm" data-role="GURU_WALI">Buat Rujukan BK</button>
+              <button id="dashboard-quick-agenda-button" type="button" class="btn-secondary btn-sm" data-role="GURU_WALI,GURU_BK">+ Agenda</button>
+              <button id="dashboard-refresh-button" type="button" class="btn-secondary btn-sm">Muat Ulang</button>
+            </div>
+          </div>
+
+          <div id="dashboard-cards" class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+            <div id="dashboard-card-murid-dampingan" class="stat-card hidden"><p class="stat-label">Murid Dampingan</p><p id="dashboard-value-murid-dampingan" class="stat-value">0</p></div>
+            <div id="dashboard-card-kasus-terbuka" class="stat-card hidden"><p class="stat-label">Kasus Terbuka</p><p id="dashboard-value-kasus-terbuka" class="stat-value">0</p></div>
+            <div id="dashboard-card-rujukan-berjalan" class="stat-card hidden"><p class="stat-label">Rujukan Berjalan</p><p id="dashboard-value-rujukan-berjalan" class="stat-value">0</p></div>
+            <div id="dashboard-card-koordinasi-terbuka" class="stat-card hidden"><p class="stat-label">Koordinasi Terbuka</p><p id="dashboard-value-koordinasi-terbuka" class="stat-value">0</p></div>
+            <div id="dashboard-card-koordinasi-masuk" class="stat-card hidden"><p class="stat-label">Koordinasi Masuk</p><p id="dashboard-value-koordinasi-masuk" class="stat-value">0</p></div>
+            <div id="dashboard-card-rujukan-baru" class="stat-card hidden"><p class="stat-label">Rujukan Baru</p><p id="dashboard-value-rujukan-baru" class="stat-value">0</p></div>
+            <div id="dashboard-card-rujukan-ditangani" class="stat-card hidden"><p class="stat-label">Rujukan Ditangani</p><p id="dashboard-value-rujukan-ditangani" class="stat-value">0</p></div>
+            <div id="dashboard-card-murid-aktif" class="stat-card hidden"><p class="stat-label">Murid Aktif</p><p id="dashboard-value-murid-aktif" class="stat-value">0</p></div>
+            <div id="dashboard-card-murid-tanpa-wali" class="stat-card hidden"><p class="stat-label">Murid Tanpa Guru Wali</p><p id="dashboard-value-murid-tanpa-wali" class="stat-value">0</p></div>
+            <div id="dashboard-card-guru-wali-aktif" class="stat-card hidden"><p class="stat-label">Guru Wali Aktif</p><p id="dashboard-value-guru-wali-aktif" class="stat-value">0</p></div>
+            <div id="dashboard-card-kasus-terbuka-sekolah" class="stat-card hidden"><p class="stat-label">Kasus Terbuka Sekolah</p><p id="dashboard-value-kasus-terbuka-sekolah" class="stat-value">0</p></div>
+            <div id="dashboard-card-kegiatan-semester-ini" class="stat-card hidden"><p class="stat-label">Kegiatan Semester Ini</p><p id="dashboard-value-kegiatan-semester-ini" class="stat-value">0</p></div>
+            <div id="dashboard-card-rujukan-sekolah" class="stat-card hidden"><p class="stat-label">Rujukan Tahun Ini</p><p id="dashboard-value-rujukan-sekolah" class="stat-value">0</p></div>
+            <div id="dashboard-card-pengguna-aktif" class="stat-card hidden"><p class="stat-label">Pengguna Aktif</p><p id="dashboard-value-pengguna-aktif" class="stat-value">0</p></div>
+          </div>
+
+          <div id="dashboard-agenda-grid" class="mt-6 grid gap-6 lg:grid-cols-2">
+            <div id="dashboard-agenda-terlambat-card" class="card p-5">
+              <h3 id="dashboard-agenda-terlambat-title" class="mb-3 text-sm font-semibold text-red-700">Agenda Terlambat</h3>
+              <ul id="dashboard-agenda-terlambat-list" class="space-y-2"></ul>
+              <p id="dashboard-agenda-terlambat-empty" class="hidden text-sm text-slate-500">Tidak ada agenda terlambat.</p>
+            </div>
+            <div id="dashboard-agenda-segera-card" class="card p-5">
+              <h3 id="dashboard-agenda-segera-title" class="mb-3 text-sm font-semibold text-amber-700">Agenda Segera Jatuh Tempo</h3>
+              <ul id="dashboard-agenda-segera-list" class="space-y-2"></ul>
+              <p id="dashboard-agenda-segera-empty" class="hidden text-sm text-slate-500">Tidak ada agenda dalam waktu dekat.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: DATA MURID
+             =============================================================== -->
+        <section id="page-murid" class="app-page hidden" data-page-title="Data Murid">
+          <div id="murid-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+            <div id="murid-search-group" class="min-w-[200px] flex-1">
+              <label for="murid-search-input" class="form-label">Cari</label>
+              <input id="murid-search-input" type="search" class="form-input" placeholder="Nama, NIS, atau NISN">
+            </div>
+            <div id="murid-filter-rombel-group" class="w-40">
+              <label for="murid-filter-rombel" class="form-label">Kelas</label>
+              <select id="murid-filter-rombel" class="form-input"><option value="">Semua kelas</option></select>
+            </div>
+            <div id="murid-filter-status-group" class="w-36">
+              <label for="murid-filter-status" class="form-label">Status</label>
+              <select id="murid-filter-status" class="form-input">
+                <option value="AKTIF">Aktif</option>
+                <option value="PINDAH">Pindah</option>
+                <option value="LULUS">Lulus</option>
+                <option value="KELUAR">Keluar</option>
+                <option value="SEMUA">Semua</option>
+              </select>
+            </div>
+            <label id="murid-filter-dampingan-group" for="murid-filter-dampingan" class="flex items-center gap-2 pb-2 text-sm text-slate-600" data-role="GURU_WALI">
+              <input id="murid-filter-dampingan" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-brand-600">
+              Hanya murid dampingan
+            </label>
+            <div id="murid-toolbar-actions" class="flex gap-2">
+              <button id="murid-import-button" type="button" class="btn-secondary" data-role="SUPER_ADMIN">Impor</button>
+              <button id="murid-add-button" type="button" class="btn-primary" data-role="GURU_WALI,SUPER_ADMIN">+ Tambah Murid</button>
+            </div>
+          </div>
+          <p id="murid-count" class="mb-2 text-sm text-slate-500">0 murid</p>
+          <div id="murid-table-wrapper" class="card overflow-x-auto">
+            <table id="murid-table" class="min-w-full divide-y divide-slate-200">
+              <thead id="murid-table-head" class="table-head">
+                <tr>
+                  <th class="px-4 py-3">No</th>
+                  <th class="px-4 py-3">NIS</th>
+                  <th class="px-4 py-3">Nama</th>
+                  <th class="px-4 py-3">L/P</th>
+                  <th class="px-4 py-3">Kelas</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="murid-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="murid-empty-state" class="empty-state mt-4 hidden">Belum ada data murid yang dapat ditampilkan.</div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: JURNAL PERWALIAN
+             =============================================================== -->
+        <section id="page-jurnal" class="app-page hidden" data-page-title="Jurnal Perwalian">
+          <div id="jurnal-rekap" class="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">
+            <div id="jurnal-rekap-total-card" class="stat-card"><p class="stat-label">Total Kegiatan</p><p id="jurnal-rekap-total" class="stat-value">0</p></div>
+            <div id="jurnal-rekap-murid-card" class="stat-card"><p class="stat-label">Murid Terdampingi</p><p id="jurnal-rekap-murid" class="stat-value">0 / 0</p></div>
+            <div id="jurnal-rekap-home-visit-card" class="stat-card"><p class="stat-label">Home Visit</p><p id="jurnal-rekap-home-visit" class="stat-value">0</p></div>
+            <div id="jurnal-rekap-per-jenis-card" class="stat-card"><p class="stat-label">Per Jenis</p><ul id="jurnal-rekap-per-jenis" class="mt-1 space-y-0.5 text-xs text-slate-600"></ul></div>
+          </div>
+          <div id="jurnal-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+            <div id="jurnal-filter-semester-group" class="w-32">
+              <label for="jurnal-filter-semester" class="form-label">Semester</label>
+              <select id="jurnal-filter-semester" class="form-input"><option value="1">Semester 1</option><option value="2">Semester 2</option></select>
+            </div>
+            <div id="jurnal-filter-jenis-group" class="w-48">
+              <label for="jurnal-filter-jenis" class="form-label">Jenis Kegiatan</label>
+              <select id="jurnal-filter-jenis" class="form-input"><option value="">Semua jenis</option></select>
+            </div>
+            <div id="jurnal-filter-murid-group" class="w-56">
+              <label for="jurnal-filter-murid" class="form-label">Murid</label>
+              <select id="jurnal-filter-murid" class="form-input"><option value="">Semua murid</option></select>
+            </div>
+            <div id="jurnal-filter-guru-wali-group" class="w-56" data-role="KEPALA_SEKOLAH">
+              <label for="jurnal-filter-guru-wali" class="form-label">Guru Wali</label>
+              <select id="jurnal-filter-guru-wali" class="form-input"><option value="">Semua Guru Wali</option></select>
+            </div>
+            <div id="jurnal-toolbar-actions" class="ml-auto flex gap-2">
+              <button id="jurnal-cetak-logbook-button" type="button" class="btn-secondary">Cetak Logbook PDF</button>
+              <button id="jurnal-add-button" type="button" class="btn-primary" data-role="GURU_WALI">+ Catat Kegiatan</button>
+            </div>
+          </div>
+          <div id="jurnal-table-wrapper" class="card overflow-x-auto">
+            <table id="jurnal-table" class="min-w-full divide-y divide-slate-200">
+              <thead id="jurnal-table-head" class="table-head">
+                <tr>
+                  <th class="px-4 py-3">Tanggal</th>
+                  <th class="px-4 py-3">Jenis</th>
+                  <th class="px-4 py-3">Kegiatan</th>
+                  <th class="px-4 py-3">Murid</th>
+                  <th class="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="jurnal-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="jurnal-empty-state" class="empty-state mt-4 hidden">Belum ada kegiatan perwalian pada periode ini.</div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: PEMANTAUAN 4 ASPEK
+             =============================================================== -->
+        <section id="page-pemantauan" class="app-page hidden" data-page-title="Pemantauan 4 Aspek">
+          <div id="pemantauan-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+            <div id="pemantauan-filter-semester-group" class="w-32">
+              <label for="pemantauan-filter-semester" class="form-label">Semester</label>
+              <select id="pemantauan-filter-semester" class="form-input"><option value="1">Semester 1</option><option value="2">Semester 2</option></select>
+            </div>
+            <div id="pemantauan-filter-rombel-group" class="w-48">
+              <label for="pemantauan-filter-rombel" class="form-label">Kelas</label>
+              <select id="pemantauan-filter-rombel" class="form-input"><option value="">Murid dampingan saya</option></select>
+            </div>
+            <div id="pemantauan-legend" class="ml-auto flex flex-wrap gap-2 text-xs text-slate-600">
+              <span id="pemantauan-legend-title" class="font-medium">Skala:</span>
+              <span id="pemantauan-legend-items" class="flex flex-wrap gap-2"></span>
+            </div>
+          </div>
+          <div id="pemantauan-table-wrapper" class="card overflow-x-auto">
+            <table id="pemantauan-table" class="min-w-full divide-y divide-slate-200">
+              <thead id="pemantauan-table-head" class="table-head">
+                <tr id="pemantauan-table-head-row">
+                  <th class="px-4 py-3">Murid</th>
+                  <th id="pemantauan-head-aspek-1" class="px-4 py-3 text-center">Aspek 1</th>
+                  <th id="pemantauan-head-aspek-2" class="px-4 py-3 text-center">Aspek 2</th>
+                  <th id="pemantauan-head-aspek-3" class="px-4 py-3 text-center">Aspek 3</th>
+                  <th id="pemantauan-head-aspek-4" class="px-4 py-3 text-center">Aspek 4</th>
+                  <th class="px-4 py-3 text-center">Terisi</th>
+                  <th class="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="pemantauan-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="pemantauan-empty-state" class="empty-state mt-4 hidden">Belum ada murid untuk dipantau pada periode ini.</div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: KASUS DAN PENANGANAN
+             Daftar kebutuhan pendampingan per murid. Sumber dropdown
+             "Kasus Terkait" pada Rujukan, Koordinasi, Komunikasi, dan Agenda.
+             =============================================================== -->
+        <section id="page-kasus" class="app-page hidden" data-page-title="Kasus &amp; Penanganan">
+          <div id="kasus-summary" class="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">
+            <div id="kasus-summary-terbuka-card" class="stat-card"><p class="stat-label">Terbuka</p><p id="kasus-summary-terbuka" class="stat-value text-amber-600">0</p></div>
+            <div id="kasus-summary-penanganan-card" class="stat-card"><p class="stat-label">Dalam Penanganan</p><p id="kasus-summary-penanganan" class="stat-value text-brand-700">0</p></div>
+            <div id="kasus-summary-dirujuk-card" class="stat-card"><p class="stat-label">Dirujuk ke BK</p><p id="kasus-summary-dirujuk" class="stat-value text-purple-700">0</p></div>
+            <div id="kasus-summary-selesai-card" class="stat-card"><p class="stat-label">Selesai</p><p id="kasus-summary-selesai" class="stat-value text-emerald-700">0</p></div>
+          </div>
+          <div id="kasus-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+            <div id="kasus-filter-status-group" class="w-48">
+              <label for="kasus-filter-status" class="form-label">Status</label>
+              <select id="kasus-filter-status" class="form-input">
+                <option value="">Semua status</option>
+                <option value="TERBUKA">Terbuka</option>
+                <option value="DALAM_PENANGANAN">Dalam Penanganan</option>
+                <option value="DIRUJUK">Dirujuk</option>
+                <option value="SELESAI">Selesai</option>
+              </select>
+            </div>
+            <div id="kasus-filter-urgensi-group" class="w-40">
+              <label for="kasus-filter-urgensi" class="form-label">Urgensi</label>
+              <select id="kasus-filter-urgensi" class="form-input">
+                <option value="">Semua</option>
+                <option value="TINGGI">Tinggi</option>
+                <option value="SEDANG">Sedang</option>
+                <option value="RENDAH">Rendah</option>
+              </select>
+            </div>
+            <div id="kasus-filter-search-group" class="min-w-[200px] flex-1">
+              <label for="kasus-filter-search" class="form-label">Cari</label>
+              <input id="kasus-filter-search" type="search" class="form-input" placeholder="Nama murid atau judul kasus">
+            </div>
+            <div id="kasus-toolbar-actions" class="flex gap-2">
+              <button id="kasus-add-button" type="button" class="btn-primary" data-role="GURU_WALI">+ Catat Kasus</button>
+            </div>
+          </div>
+          <div id="kasus-table-wrapper" class="card overflow-x-auto">
+            <table id="kasus-table" class="min-w-full divide-y divide-slate-200">
+              <thead id="kasus-table-head" class="table-head">
+                <tr>
+                  <th class="px-4 py-3">Dibuka</th>
+                  <th class="px-4 py-3">Murid</th>
+                  <th class="px-4 py-3">Kasus</th>
+                  <th class="px-4 py-3">Kategori</th>
+                  <th class="px-4 py-3">Urgensi</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="kasus-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="kasus-empty-state" class="empty-state mt-4 hidden">Belum ada catatan kasus.</div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: RUJUKAN BK
+             =============================================================== -->
+        <section id="page-rujukan" class="app-page hidden" data-page-title="Rujukan BK">
+          <div id="rujukan-notice" class="info-box mb-4" data-role="GURU_BK">Catatan konseling disimpan terpisah dan hanya dapat dibuka oleh Anda sebagai Guru BK penerima rujukan.</div>
+          <div id="rujukan-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+            <div id="rujukan-filter-status-group" class="w-48">
+              <label for="rujukan-filter-status" class="form-label">Status</label>
+              <select id="rujukan-filter-status" class="form-input">
+                <option value="">Semua status</option>
+                <option value="DIAJUKAN">Diajukan</option>
+                <option value="DITERIMA">Diterima</option>
+                <option value="DITOLAK">Ditolak</option>
+                <option value="DIKEMBALIKAN">Dikembalikan</option>
+                <option value="SELESAI">Selesai</option>
+                <option value="DIBATALKAN">Dibatalkan</option>
+              </select>
+            </div>
+            <div id="rujukan-filter-search-group" class="min-w-[200px] flex-1">
+              <label for="rujukan-filter-search" class="form-label">Cari murid</label>
+              <input id="rujukan-filter-search" type="search" class="form-input" placeholder="Nama murid">
+            </div>
+            <div id="rujukan-toolbar-actions" class="flex gap-2">
+              <button id="rujukan-add-button" type="button" class="btn-primary" data-role="GURU_WALI">+ Buat Rujukan</button>
+            </div>
+          </div>
+          <div id="rujukan-table-wrapper" class="card overflow-x-auto">
+            <table id="rujukan-table" class="min-w-full divide-y divide-slate-200">
+              <thead id="rujukan-table-head" class="table-head">
+                <tr>
+                  <th class="px-4 py-3">Tanggal</th>
+                  <th class="px-4 py-3">Murid</th>
+                  <th class="px-4 py-3">Guru Wali</th>
+                  <th class="px-4 py-3">Guru BK</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="rujukan-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="rujukan-empty-state" class="empty-state mt-4 hidden">Belum ada rujukan BK.</div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: KOORDINASI WALAS/ORTU
+             =============================================================== -->
+        <section id="page-koordinasi" class="app-page hidden" data-page-title="Koordinasi Walas/Ortu">
+          <div id="koordinasi-tabs" class="mb-4 flex overflow-x-auto border-b border-slate-200" data-tab-group="koordinasi" role="tablist">
+            <button id="koordinasi-tab-walas" type="button" class="tab-button tab-button-active" data-tab-target="koordinasi-panel-walas" role="tab">Koordinasi Wali Kelas &amp; Guru Mapel</button>
+            <button id="koordinasi-tab-ortu" type="button" class="tab-button" data-tab-target="koordinasi-panel-ortu" role="tab" data-role="GURU_WALI,KEPALA_SEKOLAH">Komunikasi Orang Tua</button>
+          </div>
+
+          <div id="koordinasi-panel-walas" class="tab-panel" data-tab-group="koordinasi">
+            <div id="koordinasi-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+              <div id="koordinasi-filter-arah-group" class="w-40">
+                <label for="koordinasi-filter-arah" class="form-label">Arah</label>
+                <select id="koordinasi-filter-arah" class="form-input">
+                  <option value="">Semua</option>
+                  <option value="MASUK">Masuk</option>
+                  <option value="KELUAR">Keluar</option>
+                </select>
+              </div>
+              <div id="koordinasi-filter-status-group" class="w-40">
+                <label for="koordinasi-filter-status" class="form-label">Status</label>
+                <select id="koordinasi-filter-status" class="form-input">
+                  <option value="">Semua</option>
+                  <option value="TERBUKA">Terbuka</option>
+                  <option value="DIJAWAB">Dijawab</option>
+                  <option value="DITUTUP">Ditutup</option>
+                </select>
+              </div>
+              <div id="koordinasi-toolbar-actions" class="ml-auto flex gap-2">
+                <button id="koordinasi-add-button" type="button" class="btn-primary" data-role="GURU_WALI">+ Minta Koordinasi</button>
+              </div>
+            </div>
+            <div id="koordinasi-list" class="space-y-3"></div>
+            <div id="koordinasi-empty-state" class="empty-state hidden">Belum ada koordinasi.</div>
+          </div>
+
+          <div id="koordinasi-panel-ortu" class="tab-panel hidden" data-tab-group="koordinasi">
+            <div id="komunikasi-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+              <div id="komunikasi-filter-murid-group" class="w-56">
+                <label for="komunikasi-filter-murid" class="form-label">Murid</label>
+                <select id="komunikasi-filter-murid" class="form-input"><option value="">Semua murid</option></select>
+              </div>
+              <div id="komunikasi-toolbar-actions" class="ml-auto flex gap-2">
+                <button id="komunikasi-add-button" type="button" class="btn-primary" data-role="GURU_WALI">+ Catat Komunikasi</button>
+              </div>
+            </div>
+            <div id="komunikasi-table-wrapper" class="card overflow-x-auto">
+              <table id="komunikasi-table" class="min-w-full divide-y divide-slate-200">
+                <thead id="komunikasi-table-head" class="table-head">
+                  <tr>
+                    <th class="px-4 py-3">Tanggal</th>
+                    <th class="px-4 py-3">Murid</th>
+                    <th class="px-4 py-3">Media</th>
+                    <th class="px-4 py-3">Pihak</th>
+                    <th class="px-4 py-3">Ringkasan</th>
+                    <th class="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="komunikasi-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+            <div id="komunikasi-empty-state" class="empty-state mt-4 hidden">Belum ada catatan komunikasi dengan orang tua.</div>
+          </div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: AGENDA TINDAK LANJUT
+             Pengingat tampil di dashboard (DEFAULT BD-09, tanpa email).
+             =============================================================== -->
+        <section id="page-agenda" class="app-page hidden" data-page-title="Agenda Tindak Lanjut">
+          <div id="agenda-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+            <div id="agenda-filter-status-group" class="w-44">
+              <label for="agenda-filter-status" class="form-label">Status</label>
+              <select id="agenda-filter-status" class="form-input">
+                <option value="BELUM">Belum selesai</option>
+                <option value="SELESAI">Selesai</option>
+                <option value="">Semua</option>
+              </select>
+            </div>
+            <div id="agenda-filter-search-group" class="min-w-[200px] flex-1">
+              <label for="agenda-filter-search" class="form-label">Cari</label>
+              <input id="agenda-filter-search" type="search" class="form-input" placeholder="Judul agenda atau nama murid">
+            </div>
+            <label id="agenda-filter-semua-group" for="agenda-filter-semua" class="flex items-center gap-2 pb-2 text-sm text-slate-600" data-role="KEPALA_SEKOLAH">
+              <input id="agenda-filter-semua" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-brand-600">
+              Tampilkan agenda semua guru
+            </label>
+            <div id="agenda-toolbar-actions" class="flex gap-2">
+              <button id="agenda-add-button" type="button" class="btn-primary" data-role="GURU_WALI,GURU_BK">+ Tambah Agenda</button>
+            </div>
+          </div>
+          <div id="agenda-table-wrapper" class="card overflow-x-auto">
+            <table id="agenda-table" class="min-w-full divide-y divide-slate-200">
+              <thead id="agenda-table-head" class="table-head">
+                <tr>
+                  <th class="px-4 py-3">Jatuh Tempo</th>
+                  <th class="px-4 py-3">Agenda</th>
+                  <th class="px-4 py-3">Murid</th>
+                  <th class="px-4 py-3">Kasus</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="agenda-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="agenda-empty-state" class="empty-state mt-4 hidden">Tidak ada agenda.</div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: LAPORAN AKHIR SEMESTER
+             =============================================================== -->
+        <section id="page-laporan" class="app-page hidden" data-page-title="Laporan Akhir Semester">
+          <div id="laporan-summary" class="mb-4 grid grid-cols-3 gap-4">
+            <div id="laporan-summary-final-card" class="stat-card"><p class="stat-label">Final</p><p id="laporan-summary-final" class="stat-value text-emerald-700">0</p></div>
+            <div id="laporan-summary-draf-card" class="stat-card"><p class="stat-label">Draf</p><p id="laporan-summary-draf" class="stat-value text-amber-600">0</p></div>
+            <div id="laporan-summary-belum-card" class="stat-card"><p class="stat-label">Belum Dibuat</p><p id="laporan-summary-belum" class="stat-value text-slate-500">0</p></div>
+          </div>
+          <div id="laporan-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+            <div id="laporan-filter-semester-group" class="w-32">
+              <label for="laporan-filter-semester" class="form-label">Semester</label>
+              <select id="laporan-filter-semester" class="form-input"><option value="1">Semester 1</option><option value="2">Semester 2</option></select>
+            </div>
+            <div id="laporan-filter-rombel-group" class="w-48">
+              <label for="laporan-filter-rombel" class="form-label">Kelas</label>
+              <select id="laporan-filter-rombel" class="form-input"><option value="">Murid dampingan saya</option></select>
+            </div>
+            <div id="laporan-filter-status-group" class="w-40">
+              <label for="laporan-filter-status" class="form-label">Status Laporan</label>
+              <select id="laporan-filter-status" class="form-input">
+                <option value="">Semua</option>
+                <option value="BELUM">Belum</option>
+                <option value="DRAF">Draf</option>
+                <option value="FINAL">Final</option>
+              </select>
+            </div>
+          </div>
+          <div id="laporan-table-wrapper" class="card overflow-x-auto">
+            <table id="laporan-table" class="min-w-full divide-y divide-slate-200">
+              <thead id="laporan-table-head" class="table-head">
+                <tr>
+                  <th class="px-4 py-3">Murid</th>
+                  <th class="px-4 py-3 text-center">Aspek Terisi</th>
+                  <th class="px-4 py-3 text-center">Kegiatan</th>
+                  <th class="px-4 py-3 text-center">Kasus Terbuka</th>
+                  <th class="px-4 py-3">Status Laporan</th>
+                  <th class="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="laporan-rekap-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div id="laporan-empty-state" class="empty-state mt-4 hidden">Belum ada murid untuk periode ini.</div>
+        </section>
+
+        <!-- ===============================================================
+             HALAMAN: PENGATURAN (SUPER_ADMIN)
+             =============================================================== -->
+        <section id="page-pengaturan" class="app-page hidden" data-page-title="Pengaturan">
+          <div id="pengaturan-tabs" class="mb-4 flex overflow-x-auto border-b border-slate-200" data-tab-group="pengaturan" role="tablist">
+            <button id="pengaturan-tab-identitas" type="button" class="tab-button tab-button-active" data-tab-target="pengaturan-panel-identitas" role="tab">Identitas Sekolah</button>
+            <button id="pengaturan-tab-pengguna" type="button" class="tab-button" data-tab-target="pengaturan-panel-pengguna" role="tab">Pengguna</button>
+            <button id="pengaturan-tab-akademik" type="button" class="tab-button" data-tab-target="pengaturan-panel-akademik" role="tab">Tahun Ajaran &amp; Kelas</button>
+            <button id="pengaturan-tab-penugasan" type="button" class="tab-button" data-tab-target="pengaturan-panel-penugasan" role="tab">Penugasan Guru Wali</button>
+          </div>
+
+          <!-- Panel Identitas Sekolah dan Config -->
+          <div id="pengaturan-panel-identitas" class="tab-panel" data-tab-group="pengaturan">
+            <form id="config-form" class="card p-6" novalidate>
+              <h3 id="config-section-identitas-title" class="section-title">Identitas dan Kop Surat</h3>
+              <div id="config-section-identitas" class="grid gap-4 md:grid-cols-2">
+                <div><label for="config-NAMA_APLIKASI" class="form-label">Nama Aplikasi</label><input id="config-NAMA_APLIKASI" name="NAMA_APLIKASI" type="text" class="form-input"></div>
+                <div><label for="config-NAMA_YAYASAN_DINAS" class="form-label">Nama Yayasan / Dinas (baris 1 kop)</label><input id="config-NAMA_YAYASAN_DINAS" name="NAMA_YAYASAN_DINAS" type="text" class="form-input"></div>
+                <div><label for="config-NAMA_SEKOLAH" class="form-label">Nama Sekolah</label><input id="config-NAMA_SEKOLAH" name="NAMA_SEKOLAH" type="text" class="form-input"></div>
+                <div><label for="config-LOGO_SEKOLAH_DRIVE_ID" class="form-label">Logo Sekolah (ID atau URL Google Drive)</label><input id="config-LOGO_SEKOLAH_DRIVE_ID" name="LOGO_SEKOLAH_DRIVE_ID" type="text" class="form-input"><p class="form-hint">URL Drive lengkap juga diterima. ID diambil otomatis.</p></div>
+                <div class="md:col-span-2"><label for="config-ALAMAT_SEKOLAH" class="form-label">Alamat, Telepon, Email, Website</label><textarea id="config-ALAMAT_SEKOLAH" name="ALAMAT_SEKOLAH" rows="2" class="form-input"></textarea></div>
+                <div id="config-logo-preview-wrapper" class="flex items-center gap-4 md:col-span-2">
+                  <img id="config-logo-preview" src="" alt="Pratinjau Logo" class="hidden h-16 w-16 rounded border border-slate-200 object-contain">
+                  <p id="config-logo-preview-text" class="text-xs text-slate-500">Pratinjau logo tampil setelah disimpan.</p>
+                </div>
+              </div>
+
+              <h3 id="config-section-ttd-title" class="section-title mt-6">Penandatangan Dokumen</h3>
+              <div id="config-section-ttd" class="grid gap-4 md:grid-cols-3">
+                <div><label for="config-NAMA_KEPALA_SEKOLAH" class="form-label">Nama Kepala Sekolah</label><input id="config-NAMA_KEPALA_SEKOLAH" name="NAMA_KEPALA_SEKOLAH" type="text" class="form-input"></div>
+                <div><label for="config-NIP_KEPALA_SEKOLAH" class="form-label">NIP Kepala Sekolah</label><input id="config-NIP_KEPALA_SEKOLAH" name="NIP_KEPALA_SEKOLAH" type="text" class="form-input"></div>
+                <div><label for="config-KOTA_TTD" class="form-label">Kota Tanda Tangan</label><input id="config-KOTA_TTD" name="KOTA_TTD" type="text" class="form-input"></div>
+              </div>
+
+              <h3 id="config-section-integrasi-title" class="section-title mt-6">Login dan Penyimpanan</h3>
+              <div id="config-section-integrasi" class="grid gap-4 md:grid-cols-2">
+                <div><label for="config-ALLOWED_DOMAIN" class="form-label">Domain Google Workspace</label><input id="config-ALLOWED_DOMAIN" name="ALLOWED_DOMAIN" type="text" class="form-input" placeholder="sekolah.sch.id"></div>
+                <div><label for="config-GOOGLE_CLIENT_ID" class="form-label">Google Client ID</label><input id="config-GOOGLE_CLIENT_ID" name="GOOGLE_CLIENT_ID" type="text" class="form-input"></div>
+                <div><label for="config-ARSIP_FOLDER_ID" class="form-label">Folder Arsip Drive (ID atau URL)</label><input id="config-ARSIP_FOLDER_ID" name="ARSIP_FOLDER_ID" type="text" class="form-input"></div>
+                <div><label for="config-TIMEZONE" class="form-label">Zona Waktu</label><input id="config-TIMEZONE" name="TIMEZONE" type="text" class="form-input" placeholder="Asia/Jakarta"></div>
+              </div>
+
+              <h3 id="config-section-pilihan-title" class="section-title mt-6">Daftar Pilihan (pisahkan dengan tanda |)</h3>
+              <div id="config-section-pilihan" class="grid gap-4 md:grid-cols-2">
+                <div><label for="config-ASPEK_PERKEMBANGAN" class="form-label">Aspek Perkembangan</label><input id="config-ASPEK_PERKEMBANGAN" name="ASPEK_PERKEMBANGAN" type="text" class="form-input"></div>
+                <div><label for="config-SKALA_NILAI" class="form-label">Skala Nilai</label><input id="config-SKALA_NILAI" name="SKALA_NILAI" type="text" class="form-input"></div>
+                <div><label for="config-JENIS_KEGIATAN" class="form-label">Jenis Kegiatan</label><input id="config-JENIS_KEGIATAN" name="JENIS_KEGIATAN" type="text" class="form-input"></div>
+                <div><label for="config-KATEGORI_KASUS" class="form-label">Kategori Kasus</label><input id="config-KATEGORI_KASUS" name="KATEGORI_KASUS" type="text" class="form-input"></div>
+                <div><label for="config-MEDIA_KOMUNIKASI" class="form-label">Media Komunikasi</label><input id="config-MEDIA_KOMUNIKASI" name="MEDIA_KOMUNIKASI" type="text" class="form-input"></div>
+                <div class="grid grid-cols-2 gap-4">
+                  <div><label for="config-MAX_UPLOAD_MB" class="form-label">Maks. Unggah (MB)</label><input id="config-MAX_UPLOAD_MB" name="MAX_UPLOAD_MB" type="number" min="1" max="20" class="form-input"></div>
+                  <div><label for="config-AGENDA_HARI_PERINGATAN" class="form-label">Peringatan Agenda (hari)</label><input id="config-AGENDA_HARI_PERINGATAN" name="AGENDA_HARI_PERINGATAN" type="number" min="1" max="60" class="form-input"></div>
+                </div>
+              </div>
+              <div id="config-form-error" class="error-box mt-4 hidden"></div>
+              <div id="config-form-actions" class="mt-6 flex justify-end gap-2">
+                <button id="config-reload-button" type="button" class="btn-secondary">Muat Ulang</button>
+                <button id="config-save-button" type="submit" class="btn-primary">Simpan Pengaturan</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Panel Pengguna -->
+          <div id="pengaturan-panel-pengguna" class="tab-panel hidden" data-tab-group="pengaturan">
+            <div id="pengguna-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+              <div id="pengguna-search-group" class="min-w-[200px] flex-1">
+                <label for="pengguna-search-input" class="form-label">Cari pengguna</label>
+                <input id="pengguna-search-input" type="search" class="form-input" placeholder="Nama atau email">
+              </div>
+              <button id="pengguna-add-button" type="button" class="btn-primary">+ Tambah Pengguna</button>
+            </div>
+            <div id="pengguna-table-wrapper" class="card overflow-x-auto">
+              <table id="pengguna-table" class="min-w-full divide-y divide-slate-200">
+                <thead id="pengguna-table-head" class="table-head">
+                  <tr><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Email</th><th class="px-4 py-3">NIP</th><th class="px-4 py-3">Role</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Aksi</th></tr>
+                </thead>
+                <tbody id="pengguna-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Panel Tahun Ajaran, Kelas, Mapel, Pengampu -->
+          <div id="pengaturan-panel-akademik" class="tab-panel hidden space-y-6" data-tab-group="pengaturan">
+            <div id="ta-card" class="card p-5">
+              <div class="mb-3 flex items-center justify-between"><h3 id="ta-title" class="font-semibold">Tahun Ajaran</h3><button id="ta-add-button" type="button" class="btn-primary btn-sm">+ Tahun Ajaran</button></div>
+              <div class="overflow-x-auto"><table id="ta-table" class="min-w-full divide-y divide-slate-200"><thead class="table-head"><tr><th class="px-4 py-3">Nama</th><th class="px-4 py-3">Semester Aktif</th><th class="px-4 py-3">Periode</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Aksi</th></tr></thead><tbody id="ta-table-body" class="divide-y divide-slate-100"></tbody></table></div>
+            </div>
+            <div id="rombel-card" class="card p-5">
+              <div class="mb-3 flex items-center justify-between"><h3 id="rombel-title" class="font-semibold">Kelas / Rombongan Belajar</h3><button id="rombel-add-button" type="button" class="btn-primary btn-sm">+ Kelas</button></div>
+              <div class="overflow-x-auto"><table id="rombel-table" class="min-w-full divide-y divide-slate-200"><thead class="table-head"><tr><th class="px-4 py-3">Nama Kelas</th><th class="px-4 py-3">Tingkat</th><th class="px-4 py-3">Wali Kelas</th><th class="px-4 py-3 text-right">Aksi</th></tr></thead><tbody id="rombel-table-body" class="divide-y divide-slate-100"></tbody></table></div>
+            </div>
+            <div id="mapel-card" class="card p-5">
+              <div class="mb-3 flex items-center justify-between"><h3 id="mapel-title" class="font-semibold">Mata Pelajaran</h3><button id="mapel-add-button" type="button" class="btn-primary btn-sm">+ Mata Pelajaran</button></div>
+              <div class="overflow-x-auto"><table id="mapel-table" class="min-w-full divide-y divide-slate-200"><thead class="table-head"><tr><th class="px-4 py-3">Kode</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3 text-right">Aksi</th></tr></thead><tbody id="mapel-table-body" class="divide-y divide-slate-100"></tbody></table></div>
+            </div>
+            <div id="pengampu-card" class="card p-5">
+              <div class="mb-3 flex items-center justify-between"><h3 id="pengampu-title" class="font-semibold">Guru Mapel Pengampu</h3><button id="pengampu-add-button" type="button" class="btn-primary btn-sm">+ Pengampu</button></div>
+              <div class="overflow-x-auto"><table id="pengampu-table" class="min-w-full divide-y divide-slate-200"><thead class="table-head"><tr><th class="px-4 py-3">Kelas</th><th class="px-4 py-3">Mata Pelajaran</th><th class="px-4 py-3">Guru</th><th class="px-4 py-3 text-right">Aksi</th></tr></thead><tbody id="pengampu-table-body" class="divide-y divide-slate-100"></tbody></table></div>
+            </div>
+          </div>
+
+          <!-- Panel Penugasan Guru Wali -->
+          <div id="pengaturan-panel-penugasan" class="tab-panel hidden space-y-6" data-tab-group="pengaturan">
+            <div id="penugasan-card" class="card p-5">
+              <div class="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 id="penugasan-title" class="font-semibold">Penugasan Aktif</h3><div class="flex gap-2"><button id="penugasan-alihkan-button" type="button" class="btn-secondary btn-sm">Alihkan Murid</button><button id="penugasan-add-button" type="button" class="btn-primary btn-sm">+ Penugasan</button></div></div>
+              <div class="overflow-x-auto"><table id="penugasan-table" class="min-w-full divide-y divide-slate-200"><thead class="table-head"><tr><th class="px-4 py-3">Guru Wali</th><th class="px-4 py-3">Jenis</th><th class="px-4 py-3">Kelas / Kelompok</th><th class="px-4 py-3 text-center">Jumlah Murid</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Aksi</th></tr></thead><tbody id="penugasan-table-body" class="divide-y divide-slate-100"></tbody></table></div>
+            </div>
+            <div id="penugasan-tanpa-wali-card" class="card p-5">
+              <h3 id="penugasan-tanpa-wali-title" class="mb-3 font-semibold text-amber-700">Murid Aktif Tanpa Guru Wali</h3>
+              <ul id="penugasan-tanpa-wali-list" class="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3"></ul>
+              <p id="penugasan-tanpa-wali-empty" class="hidden text-sm text-slate-500">Semua murid aktif sudah memiliki Guru Wali.</p>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- =================================================================
+       4. MODAL DATA MURID
+       ================================================================= -->
+
+  <!-- 4a. Formulir profil murid 24 field -->
+  <div id="modal-murid-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="murid-form-title">
+    <div class="modal-panel max-w-4xl">
+      <div class="modal-header">
+        <h3 id="murid-form-title" class="text-lg font-semibold">Tambah Murid</h3>
+        <button id="modal-murid-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-murid-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="murid-form" novalidate>
+        <div class="modal-body max-h-[70vh] overflow-y-auto">
+          <input id="murid-form-id" name="id" type="hidden">
+          <p id="murid-form-progress" class="mb-4 text-xs text-slate-500">Kelengkapan profil: 0 dari 24 field</p>
+
+          <h4 id="murid-form-section-identitas" class="section-title">A. Identitas Murid</h4>
+          <div class="grid gap-4 md:grid-cols-3">
+            <div><label for="murid-form-nisn" class="form-label">1. NISN</label><input id="murid-form-nisn" name="nisn" type="text" inputmode="numeric" maxlength="20" class="form-input"></div>
+            <div><label for="murid-form-nis" class="form-label">2. NIS <span class="text-red-600">*</span></label><input id="murid-form-nis" name="nis" type="text" maxlength="30" class="form-input" required></div>
+            <div><label for="murid-form-nama" class="form-label">3. Nama Lengkap <span class="text-red-600">*</span></label><input id="murid-form-nama" name="nama" type="text" maxlength="150" class="form-input" required></div>
+            <div><label for="murid-form-namaPanggilan" class="form-label">4. Nama Panggilan</label><input id="murid-form-namaPanggilan" name="namaPanggilan" type="text" maxlength="50" class="form-input"></div>
+            <div><label for="murid-form-jenisKelamin" class="form-label">5. Jenis Kelamin</label>
+              <select id="murid-form-jenisKelamin" name="jenisKelamin" class="form-input"><option value="">Pilih</option><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></div>
+            <div><label for="murid-form-tempatLahir" class="form-label">6. Tempat Lahir</label><input id="murid-form-tempatLahir" name="tempatLahir" type="text" maxlength="100" class="form-input"></div>
+            <div><label for="murid-form-tanggalLahir" class="form-label">7. Tanggal Lahir</label><input id="murid-form-tanggalLahir" name="tanggalLahir" type="date" class="form-input"></div>
+            <div><label for="murid-form-agama" class="form-label">8. Agama</label>
+              <select id="murid-form-agama" name="agama" class="form-input"><option value="">Pilih</option><option value="Islam">Islam</option><option value="Kristen">Kristen</option><option value="Katolik">Katolik</option><option value="Hindu">Hindu</option><option value="Buddha">Buddha</option><option value="Konghucu">Konghucu</option><option value="Lainnya">Lainnya</option></select></div>
+            <div class="grid grid-cols-2 gap-3">
+              <div><label for="murid-form-anakKe" class="form-label">9. Anak Ke-</label><input id="murid-form-anakKe" name="anakKe" type="number" min="0" max="99" class="form-input"></div>
+              <div><label for="murid-form-jumlahSaudara" class="form-label">10. Jml. Saudara</label><input id="murid-form-jumlahSaudara" name="jumlahSaudara" type="number" min="0" max="99" class="form-input"></div>
+            </div>
+            <div class="md:col-span-3"><label for="murid-form-alamat" class="form-label">11. Alamat Tempat Tinggal</label><textarea id="murid-form-alamat" name="alamat" rows="2" maxlength="500" class="form-input"></textarea></div>
+          </div>
+
+          <h4 id="murid-form-section-kontak" class="section-title mt-6">B. Kontak dan Kesehatan</h4>
+          <div class="grid gap-4 md:grid-cols-3">
+            <div><label for="murid-form-hpMurid" class="form-label">12. No. HP Murid</label><input id="murid-form-hpMurid" name="hpMurid" type="tel" maxlength="30" class="form-input"></div>
+            <div><label for="murid-form-emailMurid" class="form-label">13. Email Murid</label><input id="murid-form-emailMurid" name="emailMurid" type="email" class="form-input"></div>
+            <div><label for="murid-form-golonganDarah" class="form-label">14. Golongan Darah</label>
+              <select id="murid-form-golonganDarah" name="golonganDarah" class="form-input"><option value="">Tidak diketahui</option><option value="A">A</option><option value="B">B</option><option value="AB">AB</option><option value="O">O</option></select></div>
+            <div class="md:col-span-3"><label for="murid-form-riwayatKesehatan" class="form-label">15. Riwayat Kesehatan</label><textarea id="murid-form-riwayatKesehatan" name="riwayatKesehatan" rows="2" maxlength="1000" class="form-input" placeholder="Alergi, penyakit kronis, kebutuhan khusus"></textarea></div>
+          </div>
+
+          <h4 id="murid-form-section-minat" class="section-title mt-6">C. Minat dan Latar Belakang</h4>
+          <div class="grid gap-4 md:grid-cols-3">
+            <div><label for="murid-form-hobi" class="form-label">16. Hobi</label><input id="murid-form-hobi" name="hobi" type="text" maxlength="200" class="form-input"></div>
+            <div><label for="murid-form-citaCita" class="form-label">17. Cita-cita</label><input id="murid-form-citaCita" name="citaCita" type="text" maxlength="200" class="form-input"></div>
+            <div><label for="murid-form-asalSekolah" class="form-label">18. Asal Sekolah</label><input id="murid-form-asalSekolah" name="asalSekolah" type="text" maxlength="200" class="form-input"></div>
+          </div>
+
+          <h4 id="murid-form-section-ortu" class="section-title mt-6">D. Orang Tua / Wali</h4>
+          <div class="grid gap-4 md:grid-cols-2">
+            <div><label for="murid-form-namaAyah" class="form-label">19. Nama Ayah</label><input id="murid-form-namaAyah" name="namaAyah" type="text" maxlength="150" class="form-input"></div>
+            <div><label for="murid-form-pekerjaanAyah" class="form-label">20. Pekerjaan Ayah</label><input id="murid-form-pekerjaanAyah" name="pekerjaanAyah" type="text" maxlength="100" class="form-input"></div>
+            <div><label for="murid-form-namaIbu" class="form-label">21. Nama Ibu</label><input id="murid-form-namaIbu" name="namaIbu" type="text" maxlength="150" class="form-input"></div>
+            <div><label for="murid-form-pekerjaanIbu" class="form-label">22. Pekerjaan Ibu</label><input id="murid-form-pekerjaanIbu" name="pekerjaanIbu" type="text" maxlength="100" class="form-input"></div>
+            <div><label for="murid-form-namaWali" class="form-label">23. Nama Wali</label><input id="murid-form-namaWali" name="namaWali" type="text" maxlength="150" class="form-input" placeholder="Isi bila murid tinggal dengan wali"></div>
+            <div><label for="murid-form-hpOrangTua" class="form-label">24. No. HP Orang Tua/Wali</label><input id="murid-form-hpOrangTua" name="hpOrangTua" type="tel" maxlength="30" class="form-input"></div>
+          </div>
+
+          <h4 id="murid-form-section-admin" class="section-title mt-6">E. Data Administrasi</h4>
+          <div class="grid gap-4 md:grid-cols-3">
+            <div><label for="murid-form-rombelId" class="form-label">Kelas</label><select id="murid-form-rombelId" name="rombelId" class="form-input"><option value="">Pilih kelas</option></select></div>
+            <div><label for="murid-form-status" class="form-label">Status</label>
+              <select id="murid-form-status" name="status" class="form-input"><option value="AKTIF">Aktif</option><option value="PINDAH">Pindah</option><option value="LULUS">Lulus</option><option value="KELUAR">Keluar</option></select></div>
+            <div><label for="murid-form-persetujuanOrtu" class="form-label">Persetujuan Orang Tua (UU PDP)</label>
+              <select id="murid-form-persetujuanOrtu" name="persetujuanOrtu" class="form-input"><option value="BELUM">Belum</option><option value="YA">Ya</option><option value="TIDAK">Tidak</option></select></div>
+            <div><label for="murid-form-tanggalPersetujuan" class="form-label">Tanggal Persetujuan</label><input id="murid-form-tanggalPersetujuan" name="tanggalPersetujuan" type="date" class="form-input"></div>
+            <div class="md:col-span-2"><label for="murid-form-catatanKhusus" class="form-label">Catatan Khusus</label><textarea id="murid-form-catatanKhusus" name="catatanKhusus" rows="2" maxlength="2000" class="form-input"></textarea></div>
+          </div>
+          <div id="murid-form-error" class="error-box mt-4 hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="murid-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-murid-form">Batal</button>
+          <button id="murid-form-save-button" type="submit" class="btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4b. Detail profil murid -->
+  <div id="modal-murid-detail" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="murid-detail-nama">
+    <div class="modal-panel max-w-5xl">
+      <div class="modal-header">
+        <div id="murid-detail-header-text">
+          <h3 id="murid-detail-nama" class="text-lg font-semibold">Nama Murid</h3>
+          <p id="murid-detail-subtitle" class="text-sm text-slate-500"><span id="murid-detail-nis">NIS</span> · <span id="murid-detail-rombel">Kelas</span> · Guru Wali: <span id="murid-detail-guru-wali">-</span></p>
+        </div>
+        <button id="modal-murid-detail-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-murid-detail" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="murid-detail-badges" class="mb-4 flex flex-wrap gap-2">
+          <span id="murid-detail-status-badge" class="badge bg-emerald-100 text-emerald-700">AKTIF</span>
+          <span id="murid-detail-level-badge" class="badge bg-slate-100 text-slate-600">Akses</span>
+          <span id="murid-detail-persetujuan-badge" class="badge bg-amber-100 text-amber-700">Persetujuan Ortu</span>
+          <span id="murid-detail-kelengkapan-badge" class="badge bg-brand-100 text-brand-700">0/24 field</span>
+        </div>
+        <div id="murid-detail-tabs" class="mb-4 flex overflow-x-auto border-b border-slate-200" data-tab-group="murid-detail" role="tablist">
+          <button id="murid-detail-tab-profil" type="button" class="tab-button tab-button-active" data-tab-target="murid-detail-panel-profil" role="tab">Profil</button>
+          <button id="murid-detail-tab-perkembangan" type="button" class="tab-button" data-tab-target="murid-detail-panel-perkembangan" role="tab">Perkembangan</button>
+          <button id="murid-detail-tab-kegiatan" type="button" class="tab-button" data-tab-target="murid-detail-panel-kegiatan" role="tab">Jurnal</button>
+          <button id="murid-detail-tab-kasus" type="button" class="tab-button" data-tab-target="murid-detail-panel-kasus" role="tab">Kasus</button>
+          <button id="murid-detail-tab-rujukan" type="button" class="tab-button" data-tab-target="murid-detail-panel-rujukan" role="tab">Rujukan</button>
+          <button id="murid-detail-tab-komunikasi" type="button" class="tab-button" data-tab-target="murid-detail-panel-komunikasi" role="tab">Koordinasi/Ortu</button>
+          <button id="murid-detail-tab-dokumen" type="button" class="tab-button" data-tab-target="murid-detail-panel-dokumen" role="tab">Dokumen</button>
+        </div>
+        <div id="murid-detail-panel-profil" class="tab-panel" data-tab-group="murid-detail">
+          <dl id="murid-detail-profil-grid" class="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3"></dl>
+        </div>
+        <div id="murid-detail-panel-perkembangan" class="tab-panel hidden" data-tab-group="murid-detail">
+          <div id="murid-detail-perkembangan-list" class="grid gap-4 md:grid-cols-2"></div>
+          <p id="murid-detail-perkembangan-empty" class="hidden text-sm text-slate-500">Belum ada catatan perkembangan.</p>
+        </div>
+        <div id="murid-detail-panel-kegiatan" class="tab-panel hidden" data-tab-group="murid-detail">
+          <ul id="murid-detail-kegiatan-list" class="divide-y divide-slate-100"></ul>
+          <p id="murid-detail-kegiatan-empty" class="hidden text-sm text-slate-500">Belum ada kegiatan perwalian.</p>
+        </div>
+        <div id="murid-detail-panel-kasus" class="tab-panel hidden" data-tab-group="murid-detail">
+          <ul id="murid-detail-kasus-list" class="divide-y divide-slate-100"></ul>
+          <p id="murid-detail-kasus-empty" class="hidden text-sm text-slate-500">Belum ada catatan kasus.</p>
+        </div>
+        <div id="murid-detail-panel-rujukan" class="tab-panel hidden" data-tab-group="murid-detail">
+          <ul id="murid-detail-rujukan-list" class="divide-y divide-slate-100"></ul>
+          <p id="murid-detail-rujukan-empty" class="hidden text-sm text-slate-500">Belum ada rujukan BK.</p>
+        </div>
+        <div id="murid-detail-panel-komunikasi" class="tab-panel hidden" data-tab-group="murid-detail">
+          <ul id="murid-detail-komunikasi-list" class="divide-y divide-slate-100"></ul>
+          <p id="murid-detail-komunikasi-empty" class="hidden text-sm text-slate-500">Belum ada koordinasi atau komunikasi orang tua.</p>
+        </div>
+        <div id="murid-detail-panel-dokumen" class="tab-panel hidden" data-tab-group="murid-detail">
+          <ul id="murid-detail-dokumen-list" class="divide-y divide-slate-100"></ul>
+          <p id="murid-detail-dokumen-empty" class="hidden text-sm text-slate-500">Belum ada dokumen tersimpan.</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="murid-detail-cetak-profil-button" type="button" class="btn-secondary">Cetak Profil PDF</button>
+        <button id="murid-detail-ubah-status-button" type="button" class="btn-secondary" data-role="GURU_WALI,SUPER_ADMIN">Ubah Status</button>
+        <button id="murid-detail-edit-button" type="button" class="btn-primary" data-role="GURU_WALI,SUPER_ADMIN">Ubah Profil</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4c. Ubah status murid -->
+  <div id="modal-murid-status" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="murid-status-title">
+    <div class="modal-panel max-w-md">
+      <div class="modal-header">
+        <h3 id="murid-status-title" class="text-lg font-semibold">Ubah Status Murid</h3>
+        <button id="modal-murid-status-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-murid-status" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="murid-status-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="murid-status-murid-id" type="hidden">
+          <p id="murid-status-murid-nama" class="text-sm font-medium">Nama Murid</p>
+          <div><label for="murid-status-select" class="form-label">Status Baru</label>
+            <select id="murid-status-select" class="form-input"><option value="AKTIF">Aktif</option><option value="PINDAH">Pindah</option><option value="LULUS">Lulus</option><option value="KELUAR">Keluar</option></select></div>
+          <div><label for="murid-status-keterangan" class="form-label">Keterangan</label><textarea id="murid-status-keterangan" rows="3" maxlength="500" class="form-input" placeholder="Contoh: pindah ke SMA Negeri 2 per 1 Januari"></textarea></div>
+          <p id="murid-status-warning" class="info-box">Status selain Aktif menutup penugasan Guru Wali. Data tetap tersimpan sebagai arsip.</p>
+          <div id="murid-status-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="murid-status-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-murid-status">Batal</button>
+          <button id="murid-status-save-button" type="submit" class="btn-primary">Simpan Status</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4d. Impor murid (SUPER_ADMIN) -->
+  <div id="modal-murid-import" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="murid-import-title">
+    <div class="modal-panel max-w-3xl">
+      <div class="modal-header">
+        <h3 id="murid-import-title" class="text-lg font-semibold">Impor Data Murid</h3>
+        <button id="modal-murid-import-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-murid-import" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body space-y-4">
+        <p id="murid-import-instruction" class="text-sm text-slate-600">Unggah berkas CSV atau tempel isi CSV. Baris pertama berisi nama kolom sesuai 24 field profil, misalnya nis, nama, jenisKelamin, rombelId. NIS yang sudah ada akan diperbarui.</p>
+        <button id="murid-import-template-button" type="button" class="btn-secondary btn-sm">Unduh Templat CSV</button>
+        <div><label for="murid-import-file" class="form-label">Berkas CSV</label><input id="murid-import-file" type="file" accept=".csv,text/csv" class="form-input"></div>
+        <div><label for="murid-import-textarea" class="form-label">Atau tempel CSV</label><textarea id="murid-import-textarea" rows="8" class="form-input font-mono text-xs"></textarea></div>
+        <p id="murid-import-preview" class="text-xs text-slate-500">0 baris siap diimpor (maksimum 300 per impor).</p>
+        <div id="murid-import-result" class="hidden rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"></div>
+        <div id="murid-import-error" class="error-box hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="murid-import-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-murid-import">Tutup</button>
+        <button id="murid-import-submit-button" type="button" class="btn-primary">Impor Sekarang</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       5. MODAL JURNAL PERWALIAN
+       ================================================================= -->
+
+  <!-- 5a. Formulir kegiatan -->
+  <div id="modal-jurnal-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="jurnal-form-title">
+    <div class="modal-panel max-w-3xl">
+      <div class="modal-header">
+        <h3 id="jurnal-form-title" class="text-lg font-semibold">Catat Kegiatan Perwalian</h3>
+        <button id="modal-jurnal-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-jurnal-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="jurnal-form" novalidate>
+        <div class="modal-body max-h-[70vh] space-y-4 overflow-y-auto">
+          <input id="jurnal-form-id" type="hidden">
+          <div class="grid gap-4 md:grid-cols-3">
+            <div><label for="jurnal-form-tanggal" class="form-label">Tanggal <span class="text-red-600">*</span></label><input id="jurnal-form-tanggal" type="date" class="form-input" required></div>
+            <div><label for="jurnal-form-jenis" class="form-label">Jenis Kegiatan <span class="text-red-600">*</span></label><select id="jurnal-form-jenis" class="form-input" required><option value="">Pilih jenis</option></select></div>
+            <div><label for="jurnal-form-semester" class="form-label">Semester</label><select id="jurnal-form-semester" class="form-input"><option value="1">Semester 1</option><option value="2">Semester 2</option></select></div>
+          </div>
+          <div class="grid gap-4 md:grid-cols-2">
+            <div><label for="jurnal-form-judul" class="form-label">Judul / Tujuan Kegiatan <span class="text-red-600">*</span></label><input id="jurnal-form-judul" type="text" maxlength="200" class="form-input" required></div>
+            <div><label for="jurnal-form-tempat" class="form-label">Tempat</label><input id="jurnal-form-tempat" type="text" maxlength="200" class="form-input"></div>
+          </div>
+          <div>
+            <p class="form-label">Murid yang Terlibat <span class="text-red-600">*</span></p>
+            <input id="jurnal-form-murid-search" type="search" class="form-input mb-2" placeholder="Cari nama murid dampingan" aria-label="Cari murid">
+            <div class="mb-2 flex gap-2">
+              <button id="jurnal-form-murid-select-all" type="button" class="btn-secondary btn-sm">Pilih Semua</button>
+              <button id="jurnal-form-murid-clear" type="button" class="btn-secondary btn-sm">Kosongkan</button>
+              <span id="jurnal-form-murid-count" class="self-center text-xs text-slate-500">0 murid dipilih</span>
+            </div>
+            <div id="jurnal-form-murid-list" class="grid max-h-48 gap-1 overflow-y-auto rounded-lg border border-slate-200 p-2 sm:grid-cols-2"></div>
+          </div>
+          <div><label for="jurnal-form-pihak-hadir" class="form-label">Pihak yang Hadir</label><input id="jurnal-form-pihak-hadir" type="text" maxlength="1000" class="form-input" placeholder="Contoh: Ibu kandung, kakak, Wali Kelas"></div>
+          <div><label for="jurnal-form-uraian" class="form-label">Uraian Kegiatan</label><textarea id="jurnal-form-uraian" rows="4" class="form-input"></textarea></div>
+          <div class="grid gap-4 md:grid-cols-2">
+            <div><label for="jurnal-form-hasil" class="form-label">Hasil</label><textarea id="jurnal-form-hasil" rows="3" class="form-input"></textarea></div>
+            <div><label for="jurnal-form-tindak-lanjut" class="form-label">Rencana Tindak Lanjut</label><textarea id="jurnal-form-tindak-lanjut" rows="3" class="form-input"></textarea></div>
+          </div>
+          <div>
+            <label for="jurnal-form-lampiran-input" class="form-label">Lampiran Bukti (PDF, JPG, PNG)</label>
+            <input id="jurnal-form-lampiran-input" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple class="form-input">
+            <p id="jurnal-form-lampiran-hint" class="form-hint">Lampiran diunggah setelah kegiatan tersimpan.</p>
+            <ul id="jurnal-form-lampiran-list" class="mt-2 space-y-1 text-sm"></ul>
+          </div>
+          <div id="jurnal-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="jurnal-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-jurnal-form">Batal</button>
+          <button id="jurnal-form-save-button" type="submit" class="btn-primary">Simpan Kegiatan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5b. Detail kegiatan -->
+  <div id="modal-jurnal-detail" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="jurnal-detail-judul">
+    <div class="modal-panel max-w-2xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="jurnal-detail-judul" class="text-lg font-semibold">Judul Kegiatan</h3>
+          <p id="jurnal-detail-subtitle" class="text-sm text-slate-500"><span id="jurnal-detail-tanggal">Tanggal</span> · <span id="jurnal-detail-jenis">Jenis</span></p>
+        </div>
+        <button id="modal-jurnal-detail-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-jurnal-detail" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <dl id="jurnal-detail-grid" class="grid gap-4 sm:grid-cols-2">
+          <div><dt class="detail-label">Guru Wali</dt><dd id="jurnal-detail-guru-wali" class="detail-value">-</dd></div>
+          <div><dt class="detail-label">Tempat</dt><dd id="jurnal-detail-tempat" class="detail-value">-</dd></div>
+          <div class="sm:col-span-2"><dt class="detail-label">Murid</dt><dd id="jurnal-detail-murid" class="detail-value">-</dd></div>
+          <div class="sm:col-span-2"><dt class="detail-label">Pihak yang Hadir</dt><dd id="jurnal-detail-pihak-hadir" class="detail-value">-</dd></div>
+          <div class="sm:col-span-2"><dt class="detail-label">Uraian</dt><dd id="jurnal-detail-uraian" class="detail-value">-</dd></div>
+          <div><dt class="detail-label">Hasil</dt><dd id="jurnal-detail-hasil" class="detail-value">-</dd></div>
+          <div><dt class="detail-label">Tindak Lanjut</dt><dd id="jurnal-detail-tindak-lanjut" class="detail-value">-</dd></div>
+          <div class="sm:col-span-2"><dt class="detail-label">Lampiran</dt><dd><ul id="jurnal-detail-lampiran-list" class="mt-1 space-y-1 text-sm"></ul></dd></div>
+          <div class="sm:col-span-2"><dt class="detail-label">Dokumen</dt><dd><ul id="jurnal-detail-dokumen-list" class="mt-1 space-y-1 text-sm"></ul></dd></div>
+        </dl>
+      </div>
+      <div class="modal-footer">
+        <button id="jurnal-detail-hapus-button" type="button" class="btn-danger mr-auto" data-role="GURU_WALI">Hapus</button>
+        <button id="jurnal-detail-cetak-berita-acara-button" type="button" class="btn-secondary hidden">Cetak Berita Acara Home Visit</button>
+        <button id="jurnal-detail-edit-button" type="button" class="btn-primary" data-role="GURU_WALI">Ubah</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       6. MODAL PEMANTAUAN 4 ASPEK
+       ================================================================= -->
+  <div id="modal-pemantauan-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pemantauan-form-title">
+    <div class="modal-panel max-w-4xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="pemantauan-form-title" class="text-lg font-semibold">Pemantauan 4 Aspek</h3>
+          <p id="pemantauan-form-subtitle" class="text-sm text-slate-500"><span id="pemantauan-form-murid-nama">Nama Murid</span> · <span id="pemantauan-form-periode">Periode</span></p>
+        </div>
+        <button id="modal-pemantauan-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-pemantauan-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="pemantauan-form" novalidate>
+        <div class="modal-body max-h-[70vh] overflow-y-auto">
+          <input id="pemantauan-form-murid-id" type="hidden">
+          <input id="pemantauan-form-semester" type="hidden">
+          <div id="pemantauan-form-aspek-grid" class="grid gap-4 md:grid-cols-2">
+            <fieldset id="pemantauan-form-aspek-1" class="rounded-xl border border-slate-200 p-4" data-aspek-index="1">
+              <legend id="pemantauan-form-aspek-1-label" class="px-1 text-sm font-semibold text-brand-700">Aspek 1</legend>
+              <label for="pemantauan-form-aspek-1-nilai" class="form-label">Capaian</label>
+              <select id="pemantauan-form-aspek-1-nilai" class="form-input"><option value="">Belum dinilai</option></select>
+              <label for="pemantauan-form-aspek-1-deskripsi" class="form-label mt-3">Deskripsi</label>
+              <textarea id="pemantauan-form-aspek-1-deskripsi" rows="3" class="form-input"></textarea>
+            </fieldset>
+            <fieldset id="pemantauan-form-aspek-2" class="rounded-xl border border-slate-200 p-4" data-aspek-index="2">
+              <legend id="pemantauan-form-aspek-2-label" class="px-1 text-sm font-semibold text-brand-700">Aspek 2</legend>
+              <label for="pemantauan-form-aspek-2-nilai" class="form-label">Capaian</label>
+              <select id="pemantauan-form-aspek-2-nilai" class="form-input"><option value="">Belum dinilai</option></select>
+              <label for="pemantauan-form-aspek-2-deskripsi" class="form-label mt-3">Deskripsi</label>
+              <textarea id="pemantauan-form-aspek-2-deskripsi" rows="3" class="form-input"></textarea>
+            </fieldset>
+            <fieldset id="pemantauan-form-aspek-3" class="rounded-xl border border-slate-200 p-4" data-aspek-index="3">
+              <legend id="pemantauan-form-aspek-3-label" class="px-1 text-sm font-semibold text-brand-700">Aspek 3</legend>
+              <label for="pemantauan-form-aspek-3-nilai" class="form-label">Capaian</label>
+              <select id="pemantauan-form-aspek-3-nilai" class="form-input"><option value="">Belum dinilai</option></select>
+              <label for="pemantauan-form-aspek-3-deskripsi" class="form-label mt-3">Deskripsi</label>
+              <textarea id="pemantauan-form-aspek-3-deskripsi" rows="3" class="form-input"></textarea>
+            </fieldset>
+            <fieldset id="pemantauan-form-aspek-4" class="rounded-xl border border-slate-200 p-4" data-aspek-index="4">
+              <legend id="pemantauan-form-aspek-4-label" class="px-1 text-sm font-semibold text-brand-700">Aspek 4</legend>
+              <label for="pemantauan-form-aspek-4-nilai" class="form-label">Capaian</label>
+              <select id="pemantauan-form-aspek-4-nilai" class="form-input"><option value="">Belum dinilai</option></select>
+              <label for="pemantauan-form-aspek-4-deskripsi" class="form-label mt-3">Deskripsi</label>
+              <textarea id="pemantauan-form-aspek-4-deskripsi" rows="3" class="form-input"></textarea>
+            </fieldset>
+          </div>
+
+          <div id="pemantauan-form-side" class="mt-6 grid gap-6 md:grid-cols-2">
+            <div id="pemantauan-form-masukan-card">
+              <h4 id="pemantauan-form-masukan-title" class="section-title">Masukan Guru Lain</h4>
+              <ul id="pemantauan-form-masukan-list" class="space-y-2 text-sm"></ul>
+              <p id="pemantauan-form-masukan-empty" class="hidden text-sm text-slate-500">Belum ada masukan.</p>
+            </div>
+            <div id="pemantauan-form-riwayat-card">
+              <h4 id="pemantauan-form-riwayat-title" class="section-title">Riwayat Semester Sebelumnya</h4>
+              <ul id="pemantauan-form-riwayat-list" class="space-y-2 text-sm"></ul>
+              <p id="pemantauan-form-riwayat-empty" class="hidden text-sm text-slate-500">Belum ada riwayat.</p>
+            </div>
+          </div>
+          <div id="pemantauan-form-error" class="error-box mt-4 hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="pemantauan-form-cetak-button" type="button" class="btn-secondary mr-auto">Cetak Pemantauan PDF</button>
+          <button id="pemantauan-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-pemantauan-form">Batal</button>
+          <button id="pemantauan-form-save-button" type="submit" class="btn-primary" data-role="GURU_WALI">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Masukan perkembangan dari Wali Kelas, Guru BK, Guru Mapel -->
+  <div id="modal-masukan-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="masukan-form-title">
+    <div class="modal-panel max-w-md">
+      <div class="modal-header">
+        <h3 id="masukan-form-title" class="text-lg font-semibold">Beri Masukan Perkembangan</h3>
+        <button id="modal-masukan-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-masukan-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="masukan-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="masukan-form-murid-id" type="hidden">
+          <p id="masukan-form-murid-nama" class="text-sm font-medium">Nama Murid</p>
+          <div><label for="masukan-form-aspek" class="form-label">Aspek</label><select id="masukan-form-aspek" class="form-input"></select></div>
+          <div><label for="masukan-form-isi" class="form-label">Masukan</label><textarea id="masukan-form-isi" rows="4" class="form-input"></textarea></div>
+          <div id="masukan-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="masukan-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-masukan-form">Batal</button>
+          <button id="masukan-form-save-button" type="submit" class="btn-primary">Kirim Masukan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       7. MODAL RUJUKAN BK
+       ================================================================= -->
+
+  <!-- 7a. Formulir rujukan -->
+  <div id="modal-rujukan-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rujukan-form-title">
+    <div class="modal-panel max-w-2xl">
+      <div class="modal-header">
+        <h3 id="rujukan-form-title" class="text-lg font-semibold">Buat Rujukan BK</h3>
+        <button id="modal-rujukan-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-rujukan-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="rujukan-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="rujukan-form-id" type="hidden">
+          <div class="grid gap-4 md:grid-cols-2">
+            <div><label for="rujukan-form-murid" class="form-label">Murid <span class="text-red-600">*</span></label><select id="rujukan-form-murid" class="form-input" required><option value="">Pilih murid dampingan</option></select></div>
+            <div><label for="rujukan-form-guru-bk" class="form-label">Guru BK Penerima <span class="text-red-600">*</span></label><select id="rujukan-form-guru-bk" class="form-input" required><option value="">Pilih Guru BK</option></select></div>
+          </div>
+          <div><label for="rujukan-form-kasus" class="form-label">Kasus Terkait</label><select id="rujukan-form-kasus" class="form-input"><option value="">Tanpa kasus terkait</option></select></div>
+          <div><label for="rujukan-form-alasan" class="form-label">Alasan Rujukan <span class="text-red-600">*</span></label><textarea id="rujukan-form-alasan" rows="4" class="form-input" required></textarea></div>
+          <div><label for="rujukan-form-upaya" class="form-label">Upaya yang Sudah Dilakukan <span class="text-red-600">*</span></label><textarea id="rujukan-form-upaya" rows="4" class="form-input" required></textarea></div>
+          <div id="rujukan-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="rujukan-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-rujukan-form">Batal</button>
+          <button id="rujukan-form-save-button" type="submit" class="btn-primary">Ajukan Rujukan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 7b. Detail rujukan, proses BK, dan catatan BK rahasia -->
+  <div id="modal-rujukan-detail" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rujukan-detail-title">
+    <div class="modal-panel max-w-4xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="rujukan-detail-title" class="text-lg font-semibold">Detail Rujukan BK</h3>
+          <p id="rujukan-detail-subtitle" class="text-sm text-slate-500"><span id="rujukan-detail-murid">Nama Murid</span> · <span id="rujukan-detail-rombel">Kelas</span></p>
+        </div>
+        <button id="modal-rujukan-detail-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-rujukan-detail" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body max-h-[72vh] space-y-6 overflow-y-auto">
+        <dl id="rujukan-detail-grid" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div><dt class="detail-label">Status</dt><dd><span id="rujukan-detail-status" class="badge bg-slate-100 text-slate-700">-</span></dd></div>
+          <div><dt class="detail-label">Guru Wali</dt><dd id="rujukan-detail-guru-wali" class="detail-value">-</dd></div>
+          <div><dt class="detail-label">Guru BK</dt><dd id="rujukan-detail-guru-bk" class="detail-value">-</dd></div>
+          <div><dt class="detail-label">Diajukan</dt><dd id="rujukan-detail-diajukan" class="detail-value">-</dd></div>
+          <div><dt class="detail-label">Diproses</dt><dd id="rujukan-detail-diproses" class="detail-value">-</dd></div>
+          <div><dt class="detail-label">Kasus Terkait</dt><dd id="rujukan-detail-kasus" class="detail-value">-</dd></div>
+          <div class="sm:col-span-2 lg:col-span-3"><dt class="detail-label">Alasan Rujukan</dt><dd id="rujukan-detail-alasan" class="detail-value">-</dd></div>
+          <div class="sm:col-span-2 lg:col-span-3"><dt class="detail-label">Upaya yang Sudah Dilakukan</dt><dd id="rujukan-detail-upaya" class="detail-value">-</dd></div>
+          <div class="sm:col-span-2 lg:col-span-3"><dt class="detail-label">Keterangan Status</dt><dd id="rujukan-detail-alasan-status" class="detail-value">-</dd></div>
+          <div class="sm:col-span-2 lg:col-span-3"><dt class="detail-label">Umpan Balik Umum Guru BK</dt><dd id="rujukan-detail-umpan-balik" class="detail-value">-</dd></div>
+        </dl>
+
+        <div id="rujukan-detail-penanganan-card" class="hidden" data-role="GURU_WALI">
+          <h4 id="rujukan-detail-penanganan-title" class="section-title">Riwayat Penanganan Kasus</h4>
+          <ul id="rujukan-detail-penanganan-list" class="space-y-2 text-sm"></ul>
+        </div>
+
+        <!-- Panel proses oleh Guru BK -->
+        <div id="rujukan-detail-bk-panel" class="hidden rounded-xl border border-brand-200 bg-brand-50/50 p-4" data-role="GURU_BK">
+          <h4 id="rujukan-proses-title" class="section-title">Proses Rujukan</h4>
+          <div class="grid gap-4 md:grid-cols-3">
+            <div><label for="rujukan-proses-keputusan" class="form-label">Keputusan</label>
+              <select id="rujukan-proses-keputusan" class="form-input">
+                <option value="">Pilih keputusan</option>
+                <option value="TERIMA">Terima rujukan</option>
+                <option value="TOLAK">Tolak rujukan</option>
+                <option value="KEMBALIKAN">Kembalikan ke Guru Wali</option>
+                <option value="SELESAI">Selesaikan rujukan</option>
+              </select></div>
+            <div class="md:col-span-2"><label for="rujukan-proses-alasan" class="form-label">Alasan (wajib untuk tolak atau kembalikan)</label><input id="rujukan-proses-alasan" type="text" maxlength="2000" class="form-input"></div>
+            <div class="md:col-span-3"><label for="rujukan-proses-umpan-balik" class="form-label">Umpan Balik Umum untuk Guru Wali (wajib saat selesai)</label><textarea id="rujukan-proses-umpan-balik" rows="3" maxlength="3000" class="form-input" placeholder="Jangan menulis isi konseling di sini."></textarea></div>
+          </div>
+          <div id="rujukan-proses-error" class="error-box mt-3 hidden"></div>
+          <div class="mt-3 flex justify-end"><button id="rujukan-proses-submit-button" type="button" class="btn-primary">Simpan Keputusan</button></div>
+        </div>
+
+        <!-- Panel catatan BK rahasia -->
+        <div id="rujukan-detail-catatan-panel" class="hidden rounded-xl border border-red-200 bg-red-50/40 p-4" data-role="GURU_BK">
+          <div class="mb-3 flex items-center gap-2">
+            <svg class="h-5 w-5 text-red-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <h4 id="bk-catatan-title" class="text-sm font-semibold uppercase tracking-wide text-red-700">Catatan Konseling Rahasia</h4>
+          </div>
+          <p id="bk-catatan-notice" class="mb-3 text-xs text-red-700">Catatan ini disimpan terpisah dan tidak tampil di laporan atau dokumen mana pun.</p>
+          <ul id="bk-catatan-list" class="mb-4 space-y-2 text-sm"></ul>
+          <p id="bk-catatan-empty" class="mb-4 hidden text-sm text-slate-500">Belum ada catatan konseling.</p>
+          <form id="bk-catatan-form" class="grid gap-3 md:grid-cols-3" novalidate>
+            <input id="bk-catatan-form-id" type="hidden">
+            <div><label for="bk-catatan-form-tanggal" class="form-label">Tanggal</label><input id="bk-catatan-form-tanggal" type="date" class="form-input"></div>
+            <div class="md:col-span-2"><label for="bk-catatan-form-jenis-layanan" class="form-label">Jenis Layanan</label><input id="bk-catatan-form-jenis-layanan" type="text" maxlength="100" class="form-input" placeholder="Konseling individual, konseling kelompok"></div>
+            <div class="md:col-span-3"><label for="bk-catatan-form-isi" class="form-label">Isi Catatan</label><textarea id="bk-catatan-form-isi" rows="4" class="form-input"></textarea></div>
+            <div class="md:col-span-3"><label for="bk-catatan-form-rencana" class="form-label">Rencana Tindak Lanjut</label><textarea id="bk-catatan-form-rencana" rows="2" class="form-input"></textarea></div>
+            <div id="bk-catatan-form-error" class="error-box hidden md:col-span-3"></div>
+            <div class="flex justify-end gap-2 md:col-span-3">
+              <button id="bk-catatan-form-reset-button" type="button" class="btn-secondary btn-sm">Catatan Baru</button>
+              <button id="bk-catatan-form-save-button" type="submit" class="btn-primary btn-sm">Simpan Catatan</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="rujukan-detail-dokumen-card">
+          <h4 id="rujukan-detail-dokumen-title" class="section-title">Dokumen</h4>
+          <ul id="rujukan-detail-dokumen-list" class="space-y-1 text-sm"></ul>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="rujukan-detail-batal-button" type="button" class="btn-danger mr-auto hidden" data-role="GURU_WALI">Batalkan Rujukan</button>
+        <button id="rujukan-detail-cetak-button" type="button" class="btn-secondary">Cetak Rujukan PDF</button>
+        <button id="rujukan-detail-ajukan-ulang-button" type="button" class="btn-secondary hidden" data-role="GURU_WALI">Ajukan Ulang</button>
+        <button id="rujukan-detail-edit-button" type="button" class="btn-primary hidden" data-role="GURU_WALI">Ubah Rujukan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       8. MODAL KOORDINASI WALAS/MAPEL DAN KOMUNIKASI ORANG TUA
+       ================================================================= -->
+
+  <!-- 8a. Permintaan koordinasi -->
+  <div id="modal-koordinasi-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="koordinasi-form-title">
+    <div class="modal-panel max-w-2xl">
+      <div class="modal-header">
+        <h3 id="koordinasi-form-title" class="text-lg font-semibold">Minta Koordinasi</h3>
+        <button id="modal-koordinasi-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-koordinasi-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="koordinasi-form" novalidate>
+        <div class="modal-body space-y-4">
+          <div class="grid gap-4 md:grid-cols-2">
+            <div><label for="koordinasi-form-murid" class="form-label">Murid <span class="text-red-600">*</span></label><select id="koordinasi-form-murid" class="form-input" required><option value="">Pilih murid dampingan</option></select></div>
+            <div><label for="koordinasi-form-penerima" class="form-label">Kepada <span class="text-red-600">*</span></label><select id="koordinasi-form-penerima" class="form-input" required><option value="">Pilih murid terlebih dahulu</option></select></div>
+          </div>
+          <div><label for="koordinasi-form-kasus" class="form-label">Kasus Terkait</label><select id="koordinasi-form-kasus" class="form-input"><option value="">Tanpa kasus terkait</option></select></div>
+          <div><label for="koordinasi-form-subjek" class="form-label">Subjek <span class="text-red-600">*</span></label><input id="koordinasi-form-subjek" type="text" maxlength="200" class="form-input" required></div>
+          <div><label for="koordinasi-form-pesan" class="form-label">Pesan <span class="text-red-600">*</span></label><textarea id="koordinasi-form-pesan" rows="5" class="form-input" required></textarea></div>
+          <p id="koordinasi-form-privacy-note" class="text-xs text-slate-500">Penerima hanya melihat nama, NIS, dan kelas murid beserta isi pesan ini.</p>
+          <div id="koordinasi-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="koordinasi-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-koordinasi-form">Batal</button>
+          <button id="koordinasi-form-save-button" type="submit" class="btn-primary">Kirim</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 8b. Utas koordinasi -->
+  <div id="modal-koordinasi-thread" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="koordinasi-thread-subjek">
+    <div class="modal-panel max-w-2xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="koordinasi-thread-subjek" class="text-lg font-semibold">Subjek</h3>
+          <p id="koordinasi-thread-meta" class="text-sm text-slate-500"><span id="koordinasi-thread-murid">Murid</span> · <span id="koordinasi-thread-peserta">Peserta</span></p>
+        </div>
+        <button id="modal-koordinasi-thread-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-koordinasi-thread" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body max-h-[60vh] space-y-4 overflow-y-auto">
+        <div class="flex flex-wrap gap-2">
+          <span id="koordinasi-thread-status" class="badge bg-slate-100 text-slate-700">Status</span>
+          <span id="koordinasi-thread-kasus" class="badge hidden bg-amber-100 text-amber-700">Kasus</span>
+        </div>
+        <div id="koordinasi-thread-pesan-awal" class="rounded-xl bg-slate-50 p-4">
+          <p id="koordinasi-thread-pesan-awal-meta" class="mb-1 text-xs text-slate-500">Pengirim · Tanggal</p>
+          <p id="koordinasi-thread-pesan-awal-isi" class="whitespace-pre-line text-sm">Isi pesan</p>
+        </div>
+        <ul id="koordinasi-thread-balasan-list" class="space-y-3"></ul>
+      </div>
+      <div class="modal-footer flex-col items-stretch">
+        <div id="koordinasi-thread-reply-group" class="w-full">
+          <label for="koordinasi-thread-reply-input" class="form-label">Balasan</label>
+          <textarea id="koordinasi-thread-reply-input" rows="3" class="form-input"></textarea>
+          <div id="koordinasi-thread-error" class="error-box mt-2 hidden"></div>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button id="koordinasi-thread-tutup-button" type="button" class="btn-secondary hidden" data-role="GURU_WALI">Tutup Koordinasi</button>
+          <button id="koordinasi-thread-reply-button" type="button" class="btn-primary">Kirim Balasan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8c. Catatan komunikasi orang tua -->
+  <div id="modal-komunikasi-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="komunikasi-form-title">
+    <div class="modal-panel max-w-2xl">
+      <div class="modal-header">
+        <h3 id="komunikasi-form-title" class="text-lg font-semibold">Catat Komunikasi Orang Tua</h3>
+        <button id="modal-komunikasi-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-komunikasi-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="komunikasi-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="komunikasi-form-id" type="hidden">
+          <div class="grid gap-4 md:grid-cols-3">
+            <div class="md:col-span-2"><label for="komunikasi-form-murid" class="form-label">Murid <span class="text-red-600">*</span></label><select id="komunikasi-form-murid" class="form-input" required><option value="">Pilih murid dampingan</option></select></div>
+            <div><label for="komunikasi-form-tanggal" class="form-label">Tanggal <span class="text-red-600">*</span></label><input id="komunikasi-form-tanggal" type="date" class="form-input" required></div>
+            <div><label for="komunikasi-form-media" class="form-label">Media <span class="text-red-600">*</span></label><select id="komunikasi-form-media" class="form-input" required><option value="">Pilih media</option></select></div>
+            <div class="md:col-span-2"><label for="komunikasi-form-pihak" class="form-label">Pihak yang Dihubungi <span class="text-red-600">*</span></label><input id="komunikasi-form-pihak" type="text" maxlength="200" class="form-input" placeholder="Contoh: Ibu kandung" required></div>
+          </div>
+          <div><label for="komunikasi-form-kasus" class="form-label">Kasus Terkait</label><select id="komunikasi-form-kasus" class="form-input"><option value="">Tanpa kasus terkait</option></select></div>
+          <div><label for="komunikasi-form-ringkasan" class="form-label">Ringkasan Komunikasi <span class="text-red-600">*</span></label><textarea id="komunikasi-form-ringkasan" rows="4" class="form-input" required></textarea></div>
+          <div><label for="komunikasi-form-tindak-lanjut" class="form-label">Tindak Lanjut</label><textarea id="komunikasi-form-tindak-lanjut" rows="2" class="form-input"></textarea></div>
+          <div id="komunikasi-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="komunikasi-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-komunikasi-form">Batal</button>
+          <button id="komunikasi-form-save-button" type="submit" class="btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       9. MODAL LAPORAN AKHIR SEMESTER
+       ================================================================= -->
+  <div id="modal-laporan-editor" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="laporan-editor-murid-nama">
+    <div class="modal-panel max-w-5xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="laporan-editor-murid-nama" class="text-lg font-semibold">Nama Murid</h3>
+          <p id="laporan-editor-subtitle" class="text-sm text-slate-500">NIS <span id="laporan-editor-nis">-</span> · <span id="laporan-editor-rombel">Kelas</span> · <span id="laporan-editor-periode">Periode</span></p>
+        </div>
+        <div class="flex items-center gap-3">
+          <span id="laporan-editor-status-badge" class="badge bg-slate-100 text-slate-700">BELUM</span>
+          <button id="modal-laporan-editor-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-laporan-editor" aria-label="Tutup">
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="modal-body max-h-[72vh] space-y-6 overflow-y-auto">
+        <input id="laporan-editor-murid-id" type="hidden">
+        <input id="laporan-editor-semester" type="hidden">
+        <input id="laporan-editor-tahun-ajaran-id" type="hidden">
+        <div id="laporan-editor-aspek-card">
+          <h4 id="laporan-editor-aspek-title" class="section-title">A. Perkembangan 4 Aspek</h4>
+          <div class="overflow-x-auto rounded-lg border border-slate-200">
+            <table id="laporan-editor-aspek-table" class="min-w-full divide-y divide-slate-200">
+              <thead class="table-head"><tr><th class="px-4 py-2">Aspek</th><th class="px-4 py-2">Capaian</th><th class="px-4 py-2">Deskripsi</th></tr></thead>
+              <tbody id="laporan-editor-aspek-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="grid gap-6 md:grid-cols-2">
+          <div id="laporan-editor-kegiatan-card">
+            <h4 id="laporan-editor-kegiatan-title" class="section-title">B. Kegiatan Perwalian</h4>
+            <ul id="laporan-editor-kegiatan-list" class="space-y-1 text-sm"></ul>
+            <p id="laporan-editor-kegiatan-empty" class="hidden text-sm text-slate-500">Tidak ada kegiatan pada semester ini.</p>
+          </div>
+          <div id="laporan-editor-kasus-card">
+            <h4 id="laporan-editor-kasus-title" class="section-title">C. Kebutuhan Pendampingan dan Kasus</h4>
+            <ul id="laporan-editor-kasus-list" class="space-y-1 text-sm"></ul>
+            <p id="laporan-editor-kasus-empty" class="hidden text-sm text-slate-500">Tidak ada catatan kasus.</p>
+          </div>
+          <div id="laporan-editor-komunikasi-card">
+            <h4 id="laporan-editor-komunikasi-title" class="section-title">D. Komunikasi Orang Tua</h4>
+            <p class="text-sm">Jumlah komunikasi tercatat: <span id="laporan-editor-komunikasi-count" class="font-semibold">0</span></p>
+          </div>
+          <div id="laporan-editor-rujukan-card">
+            <h4 id="laporan-editor-rujukan-title" class="section-title">E. Rujukan BK</h4>
+            <ul id="laporan-editor-rujukan-list" class="space-y-1 text-sm"></ul>
+            <p id="laporan-editor-rujukan-empty" class="hidden text-sm text-slate-500">Tidak ada rujukan.</p>
+          </div>
+        </div>
+        <div id="laporan-editor-catatan-card" class="grid gap-4 md:grid-cols-2">
+          <div><label for="laporan-editor-catatan" class="form-label">F. Catatan Guru Wali</label><textarea id="laporan-editor-catatan" rows="5" maxlength="3000" class="form-input"></textarea></div>
+          <div><label for="laporan-editor-rekomendasi" class="form-label">G. Rekomendasi Tindak Lanjut</label><textarea id="laporan-editor-rekomendasi" rows="5" maxlength="3000" class="form-input"></textarea></div>
+        </div>
+        <p id="laporan-editor-bk-note" class="text-xs text-slate-500">Laporan tidak memuat isi catatan konseling BK.</p>
+        <div id="laporan-editor-dokumen-card">
+          <h4 id="laporan-editor-dokumen-title" class="section-title">Dokumen Tersimpan</h4>
+          <ul id="laporan-editor-dokumen-list" class="space-y-1 text-sm"></ul>
+        </div>
+        <div id="laporan-editor-error" class="error-box hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="laporan-editor-buka-kembali-button" type="button" class="btn-secondary mr-auto hidden" data-role="GURU_WALI">Buka Kembali</button>
+        <button id="laporan-editor-preview-pdf-button" type="button" class="btn-secondary">Pratinjau PDF</button>
+        <button id="laporan-editor-save-button" type="button" class="btn-secondary" data-role="GURU_WALI">Simpan Draf</button>
+        <button id="laporan-editor-finalisasi-button" type="button" class="btn-success" data-role="GURU_WALI">Finalisasi dan Arsipkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       9b. MODAL KASUS DAN AGENDA
+       ================================================================= -->
+  <!-- 9b-1. Formulir kasus -->
+  <div id="modal-kasus-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="kasus-form-title">
+    <div class="modal-panel max-w-2xl">
+      <div class="modal-header">
+        <h3 id="kasus-form-title" class="text-lg font-semibold">Catat Kasus</h3>
+        <button id="modal-kasus-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-kasus-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="kasus-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="kasus-form-id" type="hidden">
+          <div><label for="kasus-form-murid" class="form-label">Murid <span class="text-red-600">*</span></label><select id="kasus-form-murid" class="form-input" required><option value="">Pilih murid dampingan</option></select></div>
+          <div><label for="kasus-form-judul" class="form-label">Judul Kasus <span class="text-red-600">*</span></label><input id="kasus-form-judul" type="text" maxlength="200" class="form-input" placeholder="Contoh: Sering terlambat masuk kelas" required></div>
+          <div class="grid gap-4 md:grid-cols-3">
+            <div><label for="kasus-form-kategori" class="form-label">Kategori <span class="text-red-600">*</span></label><select id="kasus-form-kategori" class="form-input" required><option value="">Pilih kategori</option></select></div>
+            <div><label for="kasus-form-urgensi" class="form-label">Urgensi <span class="text-red-600">*</span></label><select id="kasus-form-urgensi" class="form-input" required><option value="RENDAH">Rendah</option><option value="SEDANG">Sedang</option><option value="TINGGI">Tinggi</option></select></div>
+            <div id="kasus-form-status-group" class="hidden"><label for="kasus-form-status" class="form-label">Status</label><select id="kasus-form-status" class="form-input"><option value="TERBUKA">Terbuka</option><option value="DALAM_PENANGANAN">Dalam Penanganan</option><option value="DIRUJUK">Dirujuk</option></select></div>
+          </div>
+          <div><label for="kasus-form-uraian" class="form-label">Uraian Kondisi</label><textarea id="kasus-form-uraian" rows="5" class="form-input" placeholder="Fakta yang diamati, sejak kapan, dan dampaknya"></textarea></div>
+          <p id="kasus-form-privacy-note" class="text-xs text-slate-500">Uraian lengkap hanya terlihat oleh Guru Wali pendamping dan Kepala Sekolah. Wali Kelas dan Guru BK hanya melihat ringkasan.</p>
+          <div id="kasus-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="kasus-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-kasus-form">Batal</button>
+          <button id="kasus-form-save-button" type="submit" class="btn-primary">Simpan Kasus</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 9b-2. Detail kasus dan riwayat penanganan (BR-13: tambah-saja) -->
+  <div id="modal-kasus-detail" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="kasus-detail-judul">
+    <div class="modal-panel max-w-4xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="kasus-detail-judul" class="text-lg font-semibold">Judul Kasus</h3>
+          <p id="kasus-detail-subtitle" class="text-sm text-slate-500"><span id="kasus-detail-murid">Nama Murid</span> · Dibuka <span id="kasus-detail-dibuka">-</span></p>
+        </div>
+        <button id="modal-kasus-detail-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-kasus-detail" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body max-h-[72vh] space-y-6 overflow-y-auto">
+        <div id="kasus-detail-badges" class="flex flex-wrap gap-2">
+          <span id="kasus-detail-status" class="badge bg-slate-100 text-slate-700">Status</span>
+          <span id="kasus-detail-urgensi" class="badge bg-slate-100 text-slate-700">Urgensi</span>
+          <span id="kasus-detail-kategori" class="badge bg-slate-100 text-slate-700">Kategori</span>
+          <span id="kasus-detail-ditutup" class="badge hidden bg-emerald-100 text-emerald-700">Ditutup</span>
+        </div>
+        <div><p class="detail-label">Uraian Kondisi</p><p id="kasus-detail-uraian" class="detail-value">-</p></div>
+        <div id="kasus-detail-penanganan-card">
+          <h4 id="kasus-detail-penanganan-title" class="section-title">Riwayat Penanganan</h4>
+          <ul id="kasus-detail-penanganan-list" class="space-y-2 text-sm"></ul>
+          <p id="kasus-detail-penanganan-empty" class="hidden text-sm text-slate-500">Belum ada penanganan tercatat.</p>
+        </div>
+        <form id="kasus-penanganan-form" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-4" novalidate data-role="GURU_WALI">
+          <h4 id="kasus-penanganan-form-title" class="section-title">Tambah Penanganan</h4>
+          <div class="grid gap-3 md:grid-cols-3">
+            <div><label for="kasus-penanganan-form-tanggal" class="form-label">Tanggal <span class="text-red-600">*</span></label><input id="kasus-penanganan-form-tanggal" type="date" class="form-input" required></div>
+            <div class="md:col-span-2"><label for="kasus-penanganan-form-koreksi" class="form-label">Koreksi atas Entri</label><select id="kasus-penanganan-form-koreksi" class="form-input"><option value="">Bukan koreksi (entri baru)</option></select></div>
+            <div class="md:col-span-3"><label for="kasus-penanganan-form-tindakan" class="form-label">Tindakan <span class="text-red-600">*</span></label><input id="kasus-penanganan-form-tindakan" type="text" maxlength="1000" class="form-input" placeholder="Contoh: Konseling individual oleh Guru Wali" required></div>
+            <div class="md:col-span-3"><label for="kasus-penanganan-form-hasil" class="form-label">Hasil</label><textarea id="kasus-penanganan-form-hasil" rows="3" class="form-input"></textarea></div>
+          </div>
+          <p id="kasus-penanganan-form-note" class="mt-2 text-xs text-slate-500">Riwayat tidak dapat diubah atau dihapus. Kesalahan dicatat sebagai entri koreksi.</p>
+          <div id="kasus-penanganan-form-error" class="error-box mt-3 hidden"></div>
+          <div class="mt-3 flex justify-end"><button id="kasus-penanganan-form-save-button" type="submit" class="btn-primary btn-sm">Simpan Penanganan</button></div>
+        </form>
+        <div id="kasus-detail-terkait-card">
+          <h4 id="kasus-detail-terkait-title" class="section-title">Keterkaitan</h4>
+          <ul id="kasus-detail-terkait-list" class="divide-y divide-slate-100"></ul>
+          <p id="kasus-detail-terkait-empty" class="hidden text-sm text-slate-500">Belum ada rujukan, koordinasi, komunikasi, atau agenda untuk kasus ini.</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="kasus-detail-tutup-button" type="button" class="btn-success mr-auto hidden" data-role="GURU_WALI">Tutup Kasus</button>
+        <button id="kasus-detail-agenda-button" type="button" class="btn-secondary hidden" data-role="GURU_WALI">+ Agenda</button>
+        <button id="kasus-detail-rujuk-button" type="button" class="btn-secondary hidden" data-role="GURU_WALI">Rujuk ke BK</button>
+        <button id="kasus-detail-edit-button" type="button" class="btn-primary hidden" data-role="GURU_WALI">Ubah Kasus</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9b-3. Tutup kasus -->
+  <div id="modal-kasus-tutup" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="kasus-tutup-title">
+    <div class="modal-panel max-w-md">
+      <div class="modal-header">
+        <h3 id="kasus-tutup-title" class="text-lg font-semibold">Tutup Kasus</h3>
+        <button id="modal-kasus-tutup-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-kasus-tutup" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="kasus-tutup-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="kasus-tutup-kasus-id" type="hidden">
+          <p id="kasus-tutup-judul" class="text-sm font-medium">Judul Kasus</p>
+          <div><label for="kasus-tutup-ringkasan" class="form-label">Ringkasan Penutupan <span class="text-red-600">*</span></label><textarea id="kasus-tutup-ringkasan" rows="4" class="form-input" placeholder="Kondisi akhir murid dan alasan kasus dinyatakan selesai"></textarea></div>
+          <p id="kasus-tutup-note" class="info-box">Kasus selesai tidak dapat diubah lagi. Ringkasan dicatat sebagai entri penanganan terakhir.</p>
+          <div id="kasus-tutup-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="kasus-tutup-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-kasus-tutup">Batal</button>
+          <button id="kasus-tutup-save-button" type="submit" class="btn-success">Tutup Kasus</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 9b-4. Formulir agenda -->
+  <div id="modal-agenda-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="agenda-form-title">
+    <div class="modal-panel max-w-xl">
+      <div class="modal-header">
+        <h3 id="agenda-form-title" class="text-lg font-semibold">Tambah Agenda</h3>
+        <button id="modal-agenda-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-agenda-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="agenda-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="agenda-form-id" type="hidden">
+          <div class="grid gap-4 md:grid-cols-3">
+            <div class="md:col-span-2"><label for="agenda-form-judul" class="form-label">Judul Agenda <span class="text-red-600">*</span></label><input id="agenda-form-judul" type="text" maxlength="200" class="form-input" placeholder="Contoh: Telepon orang tua Ani" required></div>
+            <div><label for="agenda-form-jatuh-tempo" class="form-label">Jatuh Tempo <span class="text-red-600">*</span></label><input id="agenda-form-jatuh-tempo" type="date" class="form-input" required></div>
+          </div>
+          <div class="grid gap-4 md:grid-cols-2">
+            <div><label for="agenda-form-murid" class="form-label">Murid</label><select id="agenda-form-murid" class="form-input"><option value="">Tanpa murid tertentu</option></select></div>
+            <div><label for="agenda-form-kasus" class="form-label">Kasus Terkait</label><select id="agenda-form-kasus" class="form-input"><option value="">Tanpa kasus terkait</option></select></div>
+          </div>
+          <div><label for="agenda-form-uraian" class="form-label">Uraian</label><textarea id="agenda-form-uraian" rows="3" class="form-input"></textarea></div>
+          <div id="agenda-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="agenda-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-agenda-form">Batal</button>
+          <button id="agenda-form-save-button" type="submit" class="btn-primary">Simpan Agenda</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       10. MODAL PENGATURAN (SUPER_ADMIN)
+       ================================================================= -->
+
+  <!-- 10a. Pengguna -->
+  <div id="modal-pengguna-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pengguna-form-title">
+    <div class="modal-panel max-w-lg">
+      <div class="modal-header">
+        <h3 id="pengguna-form-title" class="text-lg font-semibold">Tambah Pengguna</h3>
+        <button id="modal-pengguna-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-pengguna-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="pengguna-form" novalidate>
+        <div class="modal-body space-y-4">
+          <div><label for="pengguna-form-email" class="form-label">Email belajar.id <span class="text-red-600">*</span></label><input id="pengguna-form-email" type="email" class="form-input" required></div>
+          <div><label for="pengguna-form-nama" class="form-label">Nama Lengkap <span class="text-red-600">*</span></label><input id="pengguna-form-nama" type="text" maxlength="200" class="form-input" required></div>
+          <div><label for="pengguna-form-nip" class="form-label">NIP</label><input id="pengguna-form-nip" type="text" maxlength="50" class="form-input"></div>
+          <fieldset id="pengguna-form-roles">
+            <legend class="form-label">Role (boleh lebih dari satu)</legend>
+            <div class="grid grid-cols-2 gap-2 text-sm">
+              <label for="pengguna-form-role-SUPER_ADMIN" class="flex items-center gap-2"><input id="pengguna-form-role-SUPER_ADMIN" type="checkbox" value="SUPER_ADMIN" class="h-4 w-4 rounded border-slate-300">Super Admin</label>
+              <label for="pengguna-form-role-GURU_WALI" class="flex items-center gap-2"><input id="pengguna-form-role-GURU_WALI" type="checkbox" value="GURU_WALI" class="h-4 w-4 rounded border-slate-300">Guru Wali</label>
+              <label for="pengguna-form-role-WALI_KELAS" class="flex items-center gap-2"><input id="pengguna-form-role-WALI_KELAS" type="checkbox" value="WALI_KELAS" class="h-4 w-4 rounded border-slate-300">Wali Kelas</label>
+              <label for="pengguna-form-role-GURU_BK" class="flex items-center gap-2"><input id="pengguna-form-role-GURU_BK" type="checkbox" value="GURU_BK" class="h-4 w-4 rounded border-slate-300">Guru BK</label>
+              <label for="pengguna-form-role-GURU_MAPEL" class="flex items-center gap-2"><input id="pengguna-form-role-GURU_MAPEL" type="checkbox" value="GURU_MAPEL" class="h-4 w-4 rounded border-slate-300">Guru Mapel</label>
+              <label for="pengguna-form-role-KEPALA_SEKOLAH" class="flex items-center gap-2"><input id="pengguna-form-role-KEPALA_SEKOLAH" type="checkbox" value="KEPALA_SEKOLAH" class="h-4 w-4 rounded border-slate-300">Kepala Sekolah</label>
+            </div>
+          </fieldset>
+          <div><label for="pengguna-form-status" class="form-label">Status</label><select id="pengguna-form-status" class="form-input"><option value="AKTIF">Aktif</option><option value="NONAKTIF">Nonaktif</option></select></div>
+          <fieldset id="pengguna-form-sandi-fieldset" class="rounded-lg border border-slate-200 p-3">
+            <legend class="form-label px-1">Akun Cadangan</legend>
+            <label for="pengguna-form-login-sandi" class="flex items-start gap-2 text-sm"><input id="pengguna-form-login-sandi" type="checkbox" class="mt-0.5 h-4 w-4 rounded border-slate-300"><span>Masuk dengan email dan sandi. Pakai hanya untuk guru yang belum punya akun belajar.id aktif.</span></label>
+            <div id="pengguna-form-sandi-group" class="mt-3 hidden">
+              <label for="pengguna-form-sandi" class="form-label">Sandi Sementara</label>
+              <div class="flex gap-2">
+                <input id="pengguna-form-sandi" type="text" class="form-input" autocomplete="new-password" spellcheck="false" maxlength="128">
+                <button id="pengguna-form-sandi-generate-button" type="button" class="btn-secondary btn-sm whitespace-nowrap">Buat Acak</button>
+              </div>
+              <p id="pengguna-form-sandi-hint" class="form-hint">Minimal 8 karakter. Guru wajib menggantinya saat pertama masuk. Serahkan sandi secara langsung, bukan lewat grup.</p>
+              <p id="pengguna-form-sandi-status" class="mt-1 text-xs text-slate-600"></p>
+            </div>
+          </fieldset>
+          <div id="pengguna-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="pengguna-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-pengguna-form">Batal</button>
+          <button id="pengguna-form-save-button" type="submit" class="btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10b. Tahun ajaran -->
+  <div id="modal-ta-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ta-form-title">
+    <div class="modal-panel max-w-lg">
+      <div class="modal-header">
+        <h3 id="ta-form-title" class="text-lg font-semibold">Tahun Ajaran</h3>
+        <button id="modal-ta-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-ta-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="ta-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="ta-form-id" type="hidden">
+          <div class="grid grid-cols-2 gap-4">
+            <div><label for="ta-form-nama" class="form-label">Nama <span class="text-red-600">*</span></label><input id="ta-form-nama" type="text" maxlength="20" class="form-input" placeholder="2026/2027" required></div>
+            <div><label for="ta-form-semester-aktif" class="form-label">Semester Aktif</label><select id="ta-form-semester-aktif" class="form-input"><option value="1">Semester 1</option><option value="2">Semester 2</option></select></div>
+            <div><label for="ta-form-mulai" class="form-label">Mulai</label><input id="ta-form-mulai" type="date" class="form-input"></div>
+            <div><label for="ta-form-selesai" class="form-label">Selesai</label><input id="ta-form-selesai" type="date" class="form-input"></div>
+          </div>
+          <label for="ta-form-aktif" class="flex items-center gap-2 text-sm"><input id="ta-form-aktif" type="checkbox" class="h-4 w-4 rounded border-slate-300">Jadikan tahun ajaran aktif</label>
+          <div id="ta-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="ta-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-ta-form">Batal</button>
+          <button id="ta-form-save-button" type="submit" class="btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10c. Kelas / rombel -->
+  <div id="modal-rombel-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rombel-form-title">
+    <div class="modal-panel max-w-lg">
+      <div class="modal-header">
+        <h3 id="rombel-form-title" class="text-lg font-semibold">Kelas</h3>
+        <button id="modal-rombel-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-rombel-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="rombel-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="rombel-form-id" type="hidden">
+          <div class="grid grid-cols-2 gap-4">
+            <div><label for="rombel-form-nama" class="form-label">Nama Kelas <span class="text-red-600">*</span></label><input id="rombel-form-nama" type="text" maxlength="50" class="form-input" placeholder="X-1" required></div>
+            <div><label for="rombel-form-tingkat" class="form-label">Tingkat</label><input id="rombel-form-tingkat" type="text" maxlength="10" class="form-input" placeholder="10"></div>
+          </div>
+          <div><label for="rombel-form-wali-kelas" class="form-label">Wali Kelas</label><select id="rombel-form-wali-kelas" class="form-input"><option value="">Belum ditetapkan</option></select></div>
+          <div id="rombel-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="rombel-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-rombel-form">Batal</button>
+          <button id="rombel-form-save-button" type="submit" class="btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10d. Mata pelajaran -->
+  <div id="modal-mapel-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mapel-form-title">
+    <div class="modal-panel max-w-md">
+      <div class="modal-header">
+        <h3 id="mapel-form-title" class="text-lg font-semibold">Mata Pelajaran</h3>
+        <button id="modal-mapel-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-mapel-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="mapel-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="mapel-form-id" type="hidden">
+          <div><label for="mapel-form-kode" class="form-label">Kode</label><input id="mapel-form-kode" type="text" maxlength="20" class="form-input"></div>
+          <div><label for="mapel-form-nama" class="form-label">Nama <span class="text-red-600">*</span></label><input id="mapel-form-nama" type="text" maxlength="100" class="form-input" required></div>
+          <div id="mapel-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="mapel-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-mapel-form">Batal</button>
+          <button id="mapel-form-save-button" type="submit" class="btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10e. Pengampu -->
+  <div id="modal-pengampu-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pengampu-form-title">
+    <div class="modal-panel max-w-md">
+      <div class="modal-header">
+        <h3 id="pengampu-form-title" class="text-lg font-semibold">Guru Mapel Pengampu</h3>
+        <button id="modal-pengampu-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-pengampu-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="pengampu-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="pengampu-form-id" type="hidden">
+          <div><label for="pengampu-form-rombel" class="form-label">Kelas <span class="text-red-600">*</span></label><select id="pengampu-form-rombel" class="form-input" required><option value="">Pilih kelas</option></select></div>
+          <div><label for="pengampu-form-mapel" class="form-label">Mata Pelajaran <span class="text-red-600">*</span></label><select id="pengampu-form-mapel" class="form-input" required><option value="">Pilih mata pelajaran</option></select></div>
+          <div><label for="pengampu-form-guru" class="form-label">Guru <span class="text-red-600">*</span></label><select id="pengampu-form-guru" class="form-input" required><option value="">Pilih Guru Mapel</option></select></div>
+          <div id="pengampu-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="pengampu-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-pengampu-form">Batal</button>
+          <button id="pengampu-form-save-button" type="submit" class="btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10f. Penugasan Guru Wali -->
+  <div id="modal-penugasan-form" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="penugasan-form-title">
+    <div class="modal-panel max-w-2xl">
+      <div class="modal-header">
+        <h3 id="penugasan-form-title" class="text-lg font-semibold">Penugasan Guru Wali</h3>
+        <button id="modal-penugasan-form-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-penugasan-form" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="penugasan-form" novalidate>
+        <div class="modal-body space-y-4">
+          <div class="grid gap-4 md:grid-cols-2">
+            <div><label for="penugasan-form-jenis" class="form-label">Jenis Penugasan</label>
+              <select id="penugasan-form-jenis" class="form-input"><option value="KELAS">Per Kelas</option><option value="KELOMPOK">Per Kelompok</option><option value="INDIVIDU">Individual</option></select></div>
+            <div><label for="penugasan-form-guru-wali" class="form-label">Guru Wali <span class="text-red-600">*</span></label><select id="penugasan-form-guru-wali" class="form-input" required><option value="">Pilih Guru Wali</option></select></div>
+          </div>
+          <div id="penugasan-form-rombel-group"><label for="penugasan-form-rombel" class="form-label">Kelas</label><select id="penugasan-form-rombel" class="form-input"><option value="">Pilih kelas</option></select></div>
+          <div id="penugasan-form-kelompok-group" class="hidden"><label for="penugasan-form-nama-kelompok" class="form-label">Nama Kelompok</label><input id="penugasan-form-nama-kelompok" type="text" maxlength="100" class="form-input"></div>
+          <div id="penugasan-form-murid-group" class="hidden">
+            <label for="penugasan-form-murid-search" class="form-label">Murid</label>
+            <input id="penugasan-form-murid-search" type="search" class="form-input mb-2" placeholder="Cari murid tanpa Guru Wali">
+            <div id="penugasan-form-murid-list" class="grid max-h-56 gap-1 overflow-y-auto rounded-lg border border-slate-200 p-2 sm:grid-cols-2"></div>
+            <p id="penugasan-form-murid-count" class="form-hint">0 murid dipilih</p>
+          </div>
+          <p id="penugasan-form-rule-note" class="info-box">Satu murid hanya boleh memiliki satu Guru Wali aktif pada satu tahun ajaran.</p>
+          <div id="penugasan-form-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="penugasan-form-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-penugasan-form">Batal</button>
+          <button id="penugasan-form-save-button" type="submit" class="btn-primary">Simpan Penugasan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 10g. Alihkan murid -->
+  <div id="modal-penugasan-alihkan" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="penugasan-alihkan-title">
+    <div class="modal-panel max-w-md">
+      <div class="modal-header">
+        <h3 id="penugasan-alihkan-title" class="text-lg font-semibold">Alihkan Murid</h3>
+        <button id="modal-penugasan-alihkan-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-penugasan-alihkan" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="penugasan-alihkan-form" novalidate>
+        <div class="modal-body space-y-4">
+          <div><label for="penugasan-alihkan-murid" class="form-label">Murid <span class="text-red-600">*</span></label><select id="penugasan-alihkan-murid" class="form-input" required><option value="">Pilih murid</option></select></div>
+          <p id="penugasan-alihkan-guru-lama" class="text-sm text-slate-600">Guru Wali saat ini: -</p>
+          <div><label for="penugasan-alihkan-guru-baru" class="form-label">Guru Wali Baru <span class="text-red-600">*</span></label><select id="penugasan-alihkan-guru-baru" class="form-input" required><option value="">Pilih Guru Wali</option></select></div>
+          <p id="penugasan-alihkan-note" class="info-box">Riwayat pendampingan tetap tersimpan. Kasus terbuka ikut berpindah ke Guru Wali baru.</p>
+          <div id="penugasan-alihkan-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="penugasan-alihkan-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-penugasan-alihkan">Batal</button>
+          <button id="penugasan-alihkan-save-button" type="submit" class="btn-primary">Alihkan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       11. KOMPONEN GLOBAL
+       ================================================================= -->
+
+  <!-- Dialog konfirmasi (pengganti confirm() bawaan peramban) -->
+  <div id="confirm-dialog" class="modal hidden items-center" role="alertdialog" aria-modal="true" aria-labelledby="confirm-dialog-title">
+    <div class="modal-panel max-w-sm">
+      <div class="modal-body">
+        <h3 id="confirm-dialog-title" class="text-base font-semibold">Konfirmasi</h3>
+        <p id="confirm-dialog-message" class="mt-2 text-sm text-slate-600">Lanjutkan?</p>
+      </div>
+      <div class="modal-footer">
+        <button id="confirm-dialog-cancel-button" type="button" class="btn-secondary">Batal</button>
+        <button id="confirm-dialog-ok-button" type="button" class="btn-danger">Ya, Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ganti sandi akun cadangan -->
+  <div id="modal-ganti-sandi" class="modal hidden items-center" role="dialog" aria-modal="true" aria-labelledby="ganti-sandi-title">
+    <div class="modal-panel max-w-md">
+      <div class="modal-header">
+        <h3 id="ganti-sandi-title" class="text-lg font-semibold">Ganti Sandi</h3>
+        <button id="modal-ganti-sandi-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-ganti-sandi" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="ganti-sandi-form" novalidate>
+        <div class="modal-body space-y-4">
+          <p id="ganti-sandi-wajib-info" class="info-box hidden">Sandi Anda masih sandi sementara dari admin. Buat sandi baru untuk melanjutkan.</p>
+          <input id="ganti-sandi-username" type="email" class="hidden" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+          <div><label for="ganti-sandi-lama" class="form-label">Sandi Lama <span class="text-red-600">*</span></label><input id="ganti-sandi-lama" type="password" class="form-input" autocomplete="current-password" maxlength="128"></div>
+          <div><label for="ganti-sandi-baru" class="form-label">Sandi Baru <span class="text-red-600">*</span></label><input id="ganti-sandi-baru" type="password" class="form-input" autocomplete="new-password" maxlength="128"><p id="ganti-sandi-baru-hint" class="form-hint">Minimal 8 karakter. Frasa panjang lebih aman dan mudah diingat.</p></div>
+          <div><label for="ganti-sandi-ulang" class="form-label">Ulangi Sandi Baru <span class="text-red-600">*</span></label><input id="ganti-sandi-ulang" type="password" class="form-input" autocomplete="new-password" maxlength="128"></div>
+          <label for="ganti-sandi-show" class="flex items-center gap-2 text-xs text-slate-600"><input id="ganti-sandi-show" type="checkbox" class="h-4 w-4 rounded border-slate-300">Tampilkan sandi</label>
+          <div id="ganti-sandi-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="ganti-sandi-logout-button" type="button" class="btn-secondary hidden">Keluar</button>
+          <button id="ganti-sandi-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-ganti-sandi">Batal</button>
+          <button id="ganti-sandi-save-button" type="submit" class="btn-primary">Simpan Sandi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Sesi berakhir: login ulang tanpa memuat ulang halaman -->
+  <div id="modal-session-expired" class="modal hidden items-center" role="dialog" aria-modal="true" aria-labelledby="session-expired-title">
+    <div class="modal-panel max-w-sm text-center">
+      <div class="modal-body">
+        <h3 id="session-expired-title" class="text-base font-semibold">Sesi Berakhir</h3>
+        <p id="session-expired-message" class="mt-2 text-sm text-slate-600">Sesi login Anda sudah berakhir. Masuk kembali untuk melanjutkan.</p>
+        <div id="session-relogin-google-button" class="mt-4 flex justify-center"></div>
+        <form id="session-relogin-sandi-form" class="mt-4 hidden space-y-3 text-left" novalidate>
+          <input id="session-relogin-sandi-username" type="email" class="hidden" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+          <div><label for="session-relogin-sandi-password" class="form-label">Sandi</label><input id="session-relogin-sandi-password" type="password" class="form-input" autocomplete="current-password" maxlength="128"></div>
+          <div id="session-relogin-sandi-error" class="error-box hidden"></div>
+          <button id="session-relogin-sandi-submit-button" type="submit" class="btn-primary w-full">Masuk Lagi</button>
+        </form>
+      </div>
+      <div class="modal-footer justify-center">
+        <button id="session-expired-logout-button" type="button" class="btn-secondary btn-sm">Keluar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Indikator proses PDF -->
+  <div id="pdf-progress-overlay" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-900/40">
+    <div id="pdf-progress-card" class="card flex items-center gap-3 px-6 py-4">
+      <svg class="h-5 w-5 animate-spin text-brand-600" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
+      <span id="pdf-progress-text" class="text-sm">Menyusun dokumen PDF...</span>
+    </div>
+  </div>
+
+  <!-- Notifikasi toast -->
+  <div id="toast-container" class="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-full max-w-sm flex-col gap-2" aria-live="polite"></div>
+
+  <!-- =================================================================
+       12. BOOTSTRAP BRANDING DARI CACHE (FR-BRD-10)
+       Berjalan sebelum app.js. Logo dan nama sekolah tampil seketika
+       dari localStorage, sebelum fetch ke Apps Script selesai.
+       ================================================================= -->
+  <script>
+    (function () {
+      var raw = null;
+      try { raw = JSON.parse(localStorage.getItem('siwali_branding') || 'null'); } catch (e) { raw = null; }
+      var webAppUrl = localStorage.getItem('siwali_webapp_url') || '';
+      var urlInput = document.getElementById('login-webapp-url-input');
+      if (urlInput) urlInput.value = webAppUrl;
+      if (!raw) return;
+      var namaSekolah = raw.NAMA_SEKOLAH || '';
+      var namaAplikasi = raw.NAMA_APLIKASI || '';
+      var logo = raw.LOGO_BASE64 || '';
+      ['splash-nama-sekolah', 'login-nama-sekolah', 'sidebar-nama-sekolah', 'navbar-nama-sekolah', 'mobile-drawer-nama-sekolah']
+        .forEach(function (id) { var el = document.getElementById(id); if (el && namaSekolah) el.textContent = namaSekolah; });
+      ['splash-nama-aplikasi', 'login-nama-aplikasi', 'sidebar-nama-aplikasi', 'navbar-nama-aplikasi', 'mobile-drawer-nama-aplikasi']
+        .forEach(function (id) { var el = document.getElementById(id); if (el && namaAplikasi) el.textContent = namaAplikasi; });
+      if (logo && logo.indexOf('data:image/') === 0) {
+        ['splash-logo', 'login-logo', 'sidebar-logo', 'navbar-logo', 'mobile-drawer-logo'].forEach(function (id) {
+          var img = document.getElementById(id);
+          if (img) { img.src = logo; img.classList.remove('hidden'); }
+          var ph = document.getElementById(id + '-placeholder');
+          if (ph) ph.classList.add('hidden');
+        });
+        var fav = document.getElementById('app-favicon');
+        if (fav) fav.href = logo;
+      }
+      if (namaAplikasi) document.title = namaAplikasi + (namaSekolah ? ' · ' + namaSekolah : '');
+    })();
+  </script>
+
+  <!-- =================================================================
+       13. PENJAGA PEMUATAN
+       Bila app.js tidak ditemukan, gagal dimuat, atau error sebelum
+       berjalan, splash menampilkan pesan dan tombol Muat Ulang.
+       Tanpa penjaga ini, splash diam di "Memuat data portofolio...".
+       ================================================================= -->
+  <script>
+    (function () {
+      window.SIWALI_APP_READY = false;
+      function gagal(pesan) {
+        if (window.SIWALI_APP_READY) return;
+        var splash = document.getElementById('splash-screen');
+        if (!splash || splash.classList.contains('hidden')) return;
+        var status = document.getElementById('splash-status-text');
+        if (status) status.textContent = pesan;
+        var bar = document.getElementById('splash-progress-bar');
+        if (bar) { bar.style.width = '100%'; bar.classList.add('bg-red-300'); }
+        var btn = document.getElementById('splash-retry-button');
+        if (btn) {
+          btn.textContent = 'Muat Ulang';
+          btn.classList.remove('hidden');
+          btn.onclick = function () { location.reload(); };
+        }
+      }
+      window.SIWALI_APP_FAIL = gagal;
+      window.addEventListener('error', function (e) {
+        if (window.SIWALI_APP_READY) return;
+        var sumber = String((e && e.filename) || '');
+        if (sumber.indexOf('app.js') !== -1) gagal('app.js error saat dimuat: ' + (e.message || 'tidak diketahui') + '. Hubungi admin.');
+      });
+      setTimeout(function () {
+        gagal('Aplikasi belum termuat. Pastikan app.js berada satu folder dengan index.html, lalu Muat Ulang.');
+      }, 20000);
+    })();
+  </script>
+
+  <!-- Logika aplikasi. Naikkan angka ?v= setiap kali app.js diganti agar browser tidak memakai salinan lama. -->
+  <script src="app.js?v=1.3.2" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
+</body>
+</html>
