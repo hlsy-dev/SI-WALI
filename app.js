@@ -24,6 +24,24 @@
  *  v1.6.1: Semua templat dan daftar sandi diunduh sebagai .xlsx asli
  *        (satu informasi satu sel). Peran pengguna diisi per kolom.
  *        Contoh email memakai guru.sma.belajar.id.
+ *  v1.7: Guru Wali fokus memantau persiapan TKA/UTBK (menu Persiapan
+ *        PTN). Menu Pemantauan 4 Aspek, Kasus, dan Rujukan BK tidak lagi
+ *        tampil untuk Guru Wali (data lama tetap tersimpan). Peran baru
+ *        WAKAKUR (Wakil Kepala Kurikulum) hanya baca.
+ *  v1.8: Menu Persiapan PTN dihapus (data PTN ditangani BK). Guru Wali
+ *        hanya memantau pengerjaan penugasan. Tiap tugas punya kategori
+ *        Persiapan TKA atau Persiapan UTBK. Kepala Sekolah dan WAKAKUR
+ *        membaca keterlaksanaan penugasan per Guru Wali di Jurnal Tugas.
+ *  v1.8.1: Satu tugas per hari dengan pilihan Pengerjaan Soal TKA atau
+ *        Pengerjaan Soal UTBK. Pilihan jenis tugas lama dihapus dari form.
+ *  v1.9: Tugas berisi subtes TKA/UTBK dan jumlah soal. Centang memuat
+ *        jumlah soal dikerjakan, keterangan kurang/lebih, dan tanda
+ *        terlambat. Laporan Akhir Semester = rekap pengerjaan tugas.
+ *  v1.9.1: Kasus dan Rujukan BK dicatat Wali Kelas untuk murid di
+ *        kelasnya. Tombol ubah mengikuti tanda bolehKelola dari server.
+ *  v1.10: Terlambat dihitung dari tanggal dikumpulkan (jumlah hari).
+ *        Tab "Belum Mengerjakan" untuk memperbarui susulan. Jurnal
+ *        Perwalian Guru Wali memuat Pemantauan Tugas dengan filter.
  *  Pasangan: index.html (v1.3) dan Code.gs v1.3.0 (backend)
  *
  *  Ringkasan alur
@@ -66,10 +84,11 @@
     WALI_KELAS: 'Wali Kelas',
     GURU_BK: 'Guru BK',
     GURU_MAPEL: 'Guru Mapel',
-    KEPALA_SEKOLAH: 'Kepala Sekolah'
+    KEPALA_SEKOLAH: 'Kepala Sekolah',
+    WAKAKUR: 'Wakakur'
   };
 
-  var ALL_ROLES = ['SUPER_ADMIN', 'GURU_WALI', 'WALI_KELAS', 'GURU_BK', 'GURU_MAPEL', 'KEPALA_SEKOLAH'];
+  var ALL_ROLES = ['SUPER_ADMIN', 'GURU_WALI', 'WALI_KELAS', 'GURU_BK', 'GURU_MAPEL', 'KEPALA_SEKOLAH', 'WAKAKUR'];
 
   var PAGE_TITLES = {
     dashboard: 'Dashboard',
@@ -90,8 +109,8 @@
     dashboard: 'Ringkasan pendampingan dan agenda Anda.',
     murid: 'Data induk dan profil 24 field peserta didik.',
     perwalian: 'Pilih murid dampingan dan lihat sebaran Guru Wali per kelas.',
-    tugas: 'Tugas harian murid dampingan, centang hasil kerja, dan tembusan ke Wali Kelas.',
-    jurnal: 'Catatan kegiatan perwalian per semester.',
+    tugas: 'Penugasan persiapan TKA dan UTBK, centang hasil kerja, dan tembusan ke Wali Kelas.',
+    jurnal: 'Pemantauan tugas murid dan catatan kegiatan perwalian.',
     pemantauan: 'Perkembangan akademik, kompetensi, keterampilan, dan karakter.',
     kasus: 'Kebutuhan pendampingan murid dan riwayat penanganannya.',
     rujukan: 'Rujukan kepada Guru BK dan tindak lanjutnya.',
@@ -102,7 +121,7 @@
   };
 
   var DASHBOARD_CARD_KEYS = [
-    'muridDampingan', 'kasusTerbuka', 'rujukanBerjalan', 'koordinasiTerbuka', 'koordinasiMasuk',
+    'muridDampingan', 'tugasTka', 'tugasUtbk', 'ketuntasanTugas', 'kasusTerbuka', 'rujukanBerjalan', 'koordinasiTerbuka', 'koordinasiMasuk',
     'rujukanBaru', 'rujukanDitangani', 'muridAktif', 'muridTanpaWali', 'guruWaliAktif',
     'kasusTerbukaSekolah', 'kegiatanSemesterIni', 'rujukanSekolah', 'penggunaAktif', 'tembusanTugas'
   ];
@@ -143,6 +162,7 @@
     master: null,
     profilFields: PROFIL_FIELDS_FALLBACK,
     muridDampingan: [],
+    muridKelas: [],
     muridMap: {},
     userMap: {},
     currentPage: '',
@@ -160,7 +180,8 @@
     agenda: { list: [], kasusMap: {}, returnToKasus: '' },
     laporan: { rekap: null, current: null },
     perwalian: { data: null, dipilih: {} },
-    tugas: { hari: null, centang: {}, rekap: null, riwayat: [], tembusan: null },
+    tugas: { hari: null, centang: {}, rekap: null, riwayat: [], tembusan: null, belum: null },
+    jurnalPt: null,
     impor: { rows: [], sandiBaru: [] },
     pengaturan: { users: [], pengajuan: [], penugasan: [], tanpaWali: [], configLoaded: false, muridAktif: [] }
   };
@@ -1179,12 +1200,24 @@
       State.reloginWaiters.forEach(function (w) { w.reject(ApiError('AUTH', 'Anda telah keluar.')); });
       State.reloginWaiters = [];
       // v1.6: data tugas pengguna sebelumnya tidak boleh terbawa ke akun berikutnya.
-      State.tugas = { hari: null, centang: {}, rekap: null, riwayat: [], tembusan: null };
-      ['tugas-tanggal', 'tugas-rekap-dari', 'tugas-rekap-sampai', 'tugas-wk-dari', 'tugas-wk-sampai'].forEach(function (id) {
+      State.tugas = { hari: null, centang: {}, rekap: null, riwayat: [], tembusan: null, keterlaksanaan: null, belum: null };
+      State.jurnalPt = null;
+      // v1.7: setiap kelompok tab kembali ke tab pertama agar akun berikutnya mulai dari awal.
+      document.querySelectorAll('[role="tablist"][data-tab-group]').forEach(function (g) {
+        var pertama = g.querySelector('[data-tab-target]');
+        if (pertama) activateTab(pertama);
+      });
+      ['tugas-tanggal', 'tugas-rekap-dari', 'tugas-rekap-sampai', 'tugas-rekap-kategori', 'tugas-wk-dari', 'tugas-wk-sampai',
+        'tugas-wk-kategori', 'tugas-kt-kategori', 'tugas-kt-dari', 'tugas-kt-sampai',
+        'tugas-belum-kategori', 'tugas-belum-dari', 'tugas-belum-sampai',
+        'jurnal-pt-status', 'jurnal-pt-kategori', 'jurnal-pt-dari', 'jurnal-pt-sampai'].forEach(function (id) {
         var el = document.getElementById(id);
         if (el) el.value = '';
       });
-      ['tugas-cek-table-body', 'tugas-rekap-table-body', 'tugas-riwayat-table-body', 'tugas-wk-table-body'].forEach(function (id) {
+      var belumStatus = document.getElementById('tugas-belum-status');
+      if (belumStatus) belumStatus.value = 'BELUM';
+      ['tugas-cek-table-body', 'tugas-rekap-table-body', 'tugas-riwayat-table-body', 'tugas-wk-table-body',
+        'tugas-belum-table-body', 'jurnal-pt-murid-body', 'jurnal-pt-hari-body'].forEach(function (id) {
         var el = document.getElementById(id);
         if (el) el.innerHTML = '';
       });
@@ -1278,13 +1311,16 @@
       return Promise.all([
         api('master.list', {}),
         api('murid.fields', {}).catch(function () { return null; }),
-        hasRole('GURU_WALI') ? api('murid.list', { hanyaDampingan: true, status: 'AKTIF' }) : Promise.resolve([])
+        hasRole('GURU_WALI') ? api('murid.list', { hanyaDampingan: true, status: 'AKTIF' }) : Promise.resolve([]),
+        // v1.9.1: murid kelas perwalian untuk form kasus dan rujukan Wali Kelas.
+        hasRole('WALI_KELAS') ? api('murid.list', { hanyaKelas: true, status: 'AKTIF' }).catch(function () { return []; }) : Promise.resolve([])
       ]);
     }).then(function (results) {
       State.master = results[0];
       State.pilihan = results[0].pilihan || State.pilihan;
       if (results[1] && results[1].profil) State.profilFields = results[1].profil;
       State.muridDampingan = results[2] || [];
+      State.muridKelas = results[3] || [];
       rebuildMaps();
       enterApp();
     });
@@ -1294,6 +1330,7 @@
     State.userMap = {};
     (State.master ? State.master.pengguna : []).forEach(function (u) { State.userMap[u.email] = u; });
     State.muridDampingan.forEach(function (m) { State.muridMap[m.id] = m; });
+    State.muridKelas.forEach(function (m) { State.muridMap[m.id] = m; });
   }
 
   function refreshMaster() {
@@ -1450,10 +1487,12 @@
     var list = State.muridDampingan.slice().sort(function (a, b) { return a.nama.localeCompare(b.nama); });
     var label = function (m) { return m.nama + ' (' + (m.rombelNama || '-') + ')'; };
     fillSelect('jurnal-filter-murid', list, 'id', label, { value: '', label: 'Semua murid' });
-    fillSelect('rujukan-form-murid', list, 'id', label, { value: '', label: 'Pilih murid dampingan' });
     fillSelect('koordinasi-form-murid', list, 'id', label, { value: '', label: 'Pilih murid dampingan' });
     fillSelect('komunikasi-form-murid', list, 'id', label, { value: '', label: 'Pilih murid dampingan' });
-    fillSelect('kasus-form-murid', list, 'id', label, { value: '', label: 'Pilih murid dampingan' });
+    // v1.9.1: kasus dan rujukan BK dicatat Wali Kelas untuk murid kelasnya.
+    var kelas = (State.muridKelas || []).slice().sort(function (a, b) { return a.nama.localeCompare(b.nama); });
+    fillSelect('rujukan-form-murid', kelas, 'id', label, { value: '', label: 'Pilih murid' });
+    fillSelect('kasus-form-murid', kelas, 'id', label, { value: '', label: 'Pilih murid' });
     if (hasRole('GURU_WALI')) fillSelect('komunikasi-filter-murid', list, 'id', label, { value: '', label: 'Semua murid' });
   }
 
@@ -1522,7 +1561,12 @@
       'pengaturan-panel-penugasan': loadPenugasan,
       'pengaturan-panel-impor': resetImpor,
       'tugas-panel-harian': loadTugasHari,
-      'tugas-panel-rekap': loadTugasRekap
+      'tugas-panel-rekap': loadTugasRekap,
+      'tugas-panel-belum': loadTugasBelum,
+      'jurnal-panel-pemantauan': loadJurnalPemantauan,
+      'jurnal-panel-kegiatan': loadJurnalKegiatan,
+      'tugas-wk-panel-tembusan': loadTugasTembusan,
+      'tugas-wk-panel-keterlaksanaan': loadTugasKeterlaksanaan
     };
     if (handlers[panelId] && State.user) handlers[panelId]();
   }
@@ -1998,9 +2042,9 @@
     var list = byId('murid-detail-kasus-list');
     if (!list) return;
     items = (items || []).slice().sort(function (a, b) { return String(b.dibukaPada).localeCompare(String(a.dibukaPada)); });
-    var bolehCatat = !!d && d.levelAkses === 'FULL' && hasRole('GURU_WALI') &&
-      State.muridDampingan.some(function (m) { return m.id === d.murid.id; });
-    var bolehBuka = !!d && d.levelAkses === 'FULL' && canOpenKasusDetail();
+    // v1.9.1: hanya Wali Kelas murid ini yang mencatat kasus.
+    var bolehCatat = !!d && !!d.kelolaKasus && hasRole('WALI_KELAS');
+    var bolehBuka = !!d && ((d.levelAkses === 'FULL' && canOpenKasusDetail()) || !!d.kelolaKasus);
     var html = bolehCatat
       ? '<li class="flex justify-end py-2"><button type="button" class="btn-secondary btn-sm" data-action="kasus-add-for" data-id="' + escapeHtml(d.murid.id) + '">+ Catat Kasus</button></li>'
       : '';
@@ -2023,7 +2067,7 @@
       return '<li class="flex items-center justify-between gap-3 py-2"><div class="min-w-0"><div class="flex items-center gap-2"><p class="text-sm font-medium">Rujukan ke ' +
         escapeHtml(r.guruBkNama || userName(r.guruBkEmail)) + '</p>' + statusBadge(r.status) + '</div>' +
         '<p class="text-xs text-slate-500">Diajukan ' + escapeHtml(formatTanggal(r.diajukanPada)) + '</p></div>' +
-        (hasAnyRole(['GURU_WALI', 'GURU_BK', 'KEPALA_SEKOLAH']) ? '<button type="button" class="btn-secondary btn-sm" data-action="rujukan-detail" data-id="' + escapeHtml(r.id) + '">Lihat</button>' : '') +
+        (hasAnyRole(['GURU_WALI', 'WALI_KELAS', 'GURU_BK', 'KEPALA_SEKOLAH']) ? '<button type="button" class="btn-secondary btn-sm" data-action="rujukan-detail" data-id="' + escapeHtml(r.id) + '">Lihat</button>' : '') +
         '</li>';
     }).join('');
     toggle('murid-detail-rujukan-empty', !items.length);
@@ -2344,18 +2388,18 @@
       kolom: ['email', 'nama', 'nip', 'peran', 'sandi'],
       wajib: ['email', 'nama', 'peran'],
       // Templat: satu kolom per peran, isi "Ya" pada peran yang dimiliki.
-      templatJudul: ['email', 'nama', 'nip', 'Guru Wali', 'Wali Kelas', 'Guru BK', 'Guru Mapel', 'Kepala Sekolah', 'Super Admin', 'sandi'],
+      templatJudul: ['email', 'nama', 'nip', 'Guru Wali', 'Wali Kelas', 'Guru BK', 'Guru Mapel', 'Kepala Sekolah', 'Wakakur', 'Super Admin', 'sandi'],
       templatWajib: [0, 1],
-      templatPilihan: { 3: ['Ya'], 4: ['Ya'], 5: ['Ya'], 6: ['Ya'], 7: ['Ya'], 8: ['Ya'] },
-      templatLebar: [34, 30, 22, 11, 11, 10, 12, 15, 12, 16],
+      templatPilihan: { 3: ['Ya'], 4: ['Ya'], 5: ['Ya'], 6: ['Ya'], 7: ['Ya'], 8: ['Ya'], 9: ['Ya'] },
+      templatLebar: [34, 30, 22, 11, 11, 10, 12, 15, 11, 12, 16],
       contoh: [
-        ['budi@guru.sma.belajar.id', 'Budi Santoso, S.Pd.', '198701012010011001', 'Ya', 'Ya', '', '', '', '', ''],
-        ['sari@guru.sma.belajar.id', 'Sari Dewi, S.Pd.', '', 'Ya', '', '', 'Ya', '', '', '']
+        ['budi@guru.sma.belajar.id', 'Budi Santoso, S.Pd.', '198701012010011001', 'Ya', 'Ya', '', '', '', '', '', ''],
+        ['sari@guru.sma.belajar.id', 'Sari Dewi, S.Pd.', '', 'Ya', '', '', 'Ya', '', '', '', '']
       ],
       aksi: 'admin.user.importBatch',
       ukuran: 20,
       petunjuk: 'Satu baris satu guru. Peran diisi per kolom: tulis <b>Ya</b> di kolom Guru Wali, Wali Kelas, Guru BK, Guru Mapel, ' +
-        'Kepala Sekolah, atau Super Admin. Satu guru boleh punya beberapa peran. ' +
+        'Kepala Sekolah, Wakakur, atau Super Admin. Satu guru boleh punya beberapa peran. ' +
         'Kolom <b>sandi</b> boleh kosong. Pengguna baru tanpa sandi diberi sandi acak, lalu Anda bisa mengunduh daftarnya. ' +
         'Email yang sudah ada akan diperbarui. Sandinya tidak berubah bila kolom sandi kosong.'
     },
@@ -2401,7 +2445,8 @@
   /** Kolom peran di templat pengguna (satu kolom satu peran). */
   var KOLOM_PERAN = {
     guruwali: 'GURU_WALI', walikelas: 'WALI_KELAS', gurubk: 'GURU_BK', gurumapel: 'GURU_MAPEL',
-    kepalasekolah: 'KEPALA_SEKOLAH', kepsek: 'KEPALA_SEKOLAH', superadmin: 'SUPER_ADMIN', admin: 'SUPER_ADMIN'
+    kepalasekolah: 'KEPALA_SEKOLAH', kepsek: 'KEPALA_SEKOLAH', superadmin: 'SUPER_ADMIN', admin: 'SUPER_ADMIN',
+    wakakur: 'WAKAKUR', wakakurikulum: 'WAKAKUR', wakilkepalakurikulum: 'WAKAKUR'
   };
 
   function nilaiYa(v) {
@@ -3165,10 +3210,19 @@
     if (hasRole('GURU_WALI')) {
       if (!getValue('tugas-tanggal')) setValue('tugas-tanggal', todayStr());
       var rekapAktif = byId('tugas-panel-rekap') && !byId('tugas-panel-rekap').classList.contains('hidden');
-      if (rekapAktif) loadTugasRekap(); else loadTugasHari();
+      var belumAktif = byId('tugas-panel-belum') && !byId('tugas-panel-belum').classList.contains('hidden');
+      if (rekapAktif) loadTugasRekap(); else if (belumAktif) loadTugasBelum(); else loadTugasHari();
     } else {
-      loadTugasTembusan();
+      var ktAktif = hasAnyRole(['KEPALA_SEKOLAH', 'WAKAKUR']) && byId('tugas-wk-panel-keterlaksanaan') &&
+        !byId('tugas-wk-panel-keterlaksanaan').classList.contains('hidden');
+      if (ktAktif) loadTugasKeterlaksanaan(); else loadTugasTembusan();
     }
+  }
+
+  /** Lencana kategori tugas (v1.8). */
+  function badgeKategori(kode, label) {
+    var warna = kode === 'TKA' ? 'bg-sky-100 text-sky-800' : (kode === 'UTBK' ? 'bg-violet-100 text-violet-800' : 'bg-slate-100 text-slate-600');
+    return '<span class="badge ' + warna + '">' + escapeHtml(label || 'Tanpa kategori') + '</span>';
   }
 
   /* --- Guru Wali: tugas harian --- */
@@ -3182,6 +3236,45 @@
     }).catch(function () {});
   }
 
+  /** v1.9: isi pilihan subtes sesuai TKA/UTBK. */
+  function isiSubtes(kategori, pilih) {
+    var sel = byId('tugas-form-subtes');
+    if (!sel) return;
+    var data = State.tugas.hari;
+    var daftar = data && data.subtes ? data.subtes[kategori] : null;
+    if (!daftar) {
+      sel.innerHTML = '<option value="">Pilih TKA atau UTBK dulu</option>';
+      sel.disabled = true;
+      return;
+    }
+    var kelompok = [];
+    daftar.forEach(function (s) { if (kelompok.indexOf(s.kelompok) === -1) kelompok.push(s.kelompok); });
+    sel.innerHTML = '<option value="">Pilih subtes</option>' + kelompok.map(function (k) {
+      return '<optgroup label="' + escapeHtml(k) + '">' + daftar.filter(function (s) { return s.kelompok === k; }).map(function (s) {
+        return '<option value="' + escapeHtml(s.kode) + '">' + escapeHtml(s.label) + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('');
+    sel.disabled = false;
+    sel.value = pilih || '';
+  }
+
+  /** Teks keterangan jumlah soal dikerjakan dibanding yang ditugaskan. */
+  function keteranganSoal(nilai, target) {
+    if (!target || nilai === '' || nilai === null || nilai === undefined) return '<span class="text-slate-400">-</span>';
+    var d = Number(nilai) - target;
+    if (d < 0) return '<span class="badge bg-amber-100 text-amber-800">Kurang ' + (-d) + '</span>';
+    if (d > 0) return '<span class="badge bg-sky-100 text-sky-800">Lebih ' + d + '</span>';
+    return '<span class="badge bg-emerald-100 text-emerald-800">Sesuai</span>';
+  }
+
+  /** Nama tugas ringkas: subtes, materi, dan jumlah soal. */
+  function namaTugasPendek(x) {
+    var teks = escapeHtml(x.subtesLabel || '');
+    if (x.judul && x.judul !== x.subtesLabel) teks += (teks ? ': ' : '') + escapeHtml(x.judul);
+    if (x.jumlahSoal) teks += ' <span class="text-xs text-slate-500">(' + x.jumlahSoal + ' soal)</span>';
+    return teks;
+  }
+
   function renderTugasHari() {
     var data = State.tugas.hari;
     if (!data) return;
@@ -3192,23 +3285,33 @@
     if (lbl) lbl.textContent = label;
     var title = byId('tugas-form-title');
     if (title) title.textContent = t ? 'Tugas ' + label : 'Buat Tugas untuk ' + label;
-    var jenis = byId('tugas-form-jenis');
-    jenis.innerHTML = data.jenis.map(function (j) {
-      return '<option value="' + escapeHtml(j.kode) + '">' + escapeHtml(j.label) + '</option>';
+    var kategori = byId('tugas-form-kategori');
+    kategori.innerHTML = '<option value="">Pilih: soal TKA atau soal UTBK</option>' + data.kategori.map(function (k) {
+      return '<option value="' + escapeHtml(k.kode) + '">' + escapeHtml(k.label) + '</option>';
     }).join('');
+    kategori.value = t ? (t.kategori || '') : '';
+    isiSubtes(kategori.value, t ? t.subtes : '');
+    setValue('tugas-form-jumlah-soal', t && t.jumlahSoal ? String(t.jumlahSoal) : '');
     setValue('tugas-form-id', t ? t.id : '');
-    jenis.value = t ? t.jenis : data.jenis[0].kode;
-    setValue('tugas-form-judul', t ? t.judul : '');
+    setValue('tugas-form-judul', t && t.judul !== t.subtesLabel ? t.judul : '');
     setValue('tugas-form-uraian', t ? t.uraian : '');
     var save = byId('tugas-form-save-button');
     if (save) save.textContent = t ? 'Simpan Perubahan' : 'Simpan Tugas';
     toggle('tugas-form-hapus-button', !!t);
 
     State.tugas.centang = {};
+    State.tugas.terlambat = {};
+    State.tugas.selesai = {};
+    State.tugas.soal = {};
     toggle('tugas-cek-card', !!t);
     toggle('tugas-cek-empty', !t);
     if (!t) return;
-    data.murid.forEach(function (m) { State.tugas.centang[m.id] = m.status === 'SUDAH'; });
+    data.murid.forEach(function (m) {
+      State.tugas.centang[m.id] = m.status === 'SUDAH';
+      State.tugas.terlambat[m.id] = !!m.terlambat;
+      State.tugas.selesai[m.id] = m.selesai || '';
+      State.tugas.soal[m.id] = m.soal === '' || m.soal === undefined ? '' : String(m.soal);
+    });
     var info = byId('tugas-cek-info');
     if (!data.bolehCek) {
       info.textContent = 'Centang hasil kerja bisa diisi mulai ' + formatTanggal(data.tanggal) + '.';
@@ -3220,15 +3323,25 @@
       hide(info);
     }
     var nonaktif = !data.bolehCek;
+    var target = t.jumlahSoal || 0;
     byId('tugas-cek-table-body').innerHTML = data.murid.map(function (m) {
-      var badge = m.status === 'SUDAH' ? '<span class="badge bg-emerald-100 text-emerald-800">Sudah</span>'
+      var sudah = m.status === 'SUDAH';
+      var badge = sudah ? (m.terlambat ? '<span class="badge bg-amber-100 text-amber-800">Terlambat' + (m.hariTerlambat ? ' ' + m.hariTerlambat + ' hari' : '') + '</span>' : '<span class="badge bg-emerald-100 text-emerald-800">Sudah</span>')
         : (m.status === 'BELUM' ? '<span class="badge bg-red-100 text-red-700">Belum</span>' : '');
+      var mati = nonaktif || !sudah;
       return '<tr class="hover:bg-slate-50">' +
         '<td class="px-4 py-3"><input type="checkbox" class="h-5 w-5 rounded border-slate-300 text-brand-600" data-tugas-murid="' + escapeHtml(m.id) + '"' +
-        (m.status === 'SUDAH' ? ' checked' : '') + (nonaktif ? ' disabled' : '') + ' aria-label="' + escapeHtml(m.nama) + ' sudah mengerjakan"></td>' +
+        (sudah ? ' checked' : '') + (nonaktif ? ' disabled' : '') + ' aria-label="' + escapeHtml(m.nama) + ' sudah mengerjakan"></td>' +
+        '<td class="px-4 py-3"><input type="date" class="form-input w-40 py-1.5 text-sm" data-tugas-selesai="' + escapeHtml(m.id) + '" value="' +
+        escapeHtml(State.tugas.selesai[m.id]) + '" min="' + escapeHtml(t.tanggal) + '" max="' + escapeHtml(data.hariIni) + '"' + (mati ? ' disabled' : '') +
+        ' aria-label="Tanggal dikumpulkan ' + escapeHtml(m.nama) + '"><span class="mt-1 block text-xs" data-tugas-telat="' + escapeHtml(m.id) + '">' +
+        (sudah ? teksTelat(m.id) : '') + '</span></td>' +
         '<td class="px-4 py-3 text-sm"><span class="font-medium">' + escapeHtml(m.nama) + '</span> ' + badge +
         '<span class="block text-xs text-slate-500">NIS ' + escapeHtml(m.nis || '-') + '</span></td>' +
         '<td class="px-4 py-3 text-sm">' + escapeHtml(m.rombelNama) + '</td>' +
+        '<td class="px-4 py-3"><input type="number" min="1" max="1000" step="1" inputmode="numeric" class="form-input w-24 py-1.5 text-sm" data-tugas-soal="' + escapeHtml(m.id) + '" value="' +
+        escapeHtml(State.tugas.soal[m.id]) + '"' + (mati ? ' disabled' : '') + ' aria-label="Jumlah soal dikerjakan ' + escapeHtml(m.nama) + '"></td>' +
+        '<td class="px-4 py-3 text-sm" data-tugas-ket="' + escapeHtml(m.id) + '">' + (sudah ? keteranganSoal(State.tugas.soal[m.id], target) : '<span class="text-slate-400">-</span>') + '</td>' +
         '<td class="px-4 py-3"><input type="text" maxlength="500" class="form-input py-1.5 text-sm" data-tugas-catatan="' + escapeHtml(m.id) + '" value="' +
         escapeHtml(m.catatan) + '" placeholder="Misal: sakit, izin"' + (nonaktif ? ' disabled' : '') + '></td>' +
         '<td class="px-4 py-3 text-sm">' + (m.status === 'BELUM' ? teksTindakLanjut(m.tindakLanjut) : '<span class="text-slate-400">-</span>') + '</td></tr>';
@@ -3239,12 +3352,44 @@
     updateTugasRingkasan();
   }
 
+  /** v1.10: status keterlambatan satu murid dari tanggal dikumpulkan. */
+  function hariTelat(id) {
+    var data = State.tugas.hari;
+    if (!data || !data.tugas) return 0;
+    var tgl = State.tugas.selesai[id];
+    if (!tgl) return State.tugas.terlambat[id] ? null : 0;
+    return Math.max(0, selisihHari(data.tugas.tanggal, tgl));
+  }
+
+  function teksTelat(id) {
+    var h = hariTelat(id);
+    if (h === null) return '<span class="text-amber-700">Terlambat (tanggal lama tidak tercatat)</span>';
+    if (h > 0) return '<span class="text-amber-700">Terlambat ' + h + ' hari</span>';
+    return '<span class="text-emerald-700">Tepat waktu</span>';
+  }
+
+  /** Selisih hari dua tanggal yyyy-mm-dd (b - a). */
+  function selisihHari(a, b) {
+    var pa = String(a).split('-').map(Number);
+    var pb = String(b).split('-').map(Number);
+    if (pa.length !== 3 || pb.length !== 3) return 0;
+    return Math.round((Date.UTC(pb[0], pb[1] - 1, pb[2]) - Date.UTC(pa[0], pa[1] - 1, pa[2])) / 86400000);
+  }
+
   function updateTugasRingkasan() {
     var data = State.tugas.hari;
     if (!data || !data.tugas) return;
     var total = data.murid.length;
     var dicentang = data.murid.filter(function (m) { return State.tugas.centang[m.id]; }).length;
-    var teks = 'Dicentang ' + dicentang + ' dari ' + total + ' murid.';
+    var terlambat = data.murid.filter(function (m) { return State.tugas.centang[m.id] && hariTelat(m.id) !== 0; }).length;
+    var teks = 'Dicentang ' + dicentang + ' dari ' + total + ' murid' + (terlambat ? ' (' + terlambat + ' terlambat)' : '') + '.';
+    if (data.tugas.jumlahSoal) {
+      var soal = 0;
+      data.murid.forEach(function (m) {
+        if (State.tugas.centang[m.id]) soal += Number(State.tugas.soal[m.id]) || 0;
+      });
+      teks += ' Soal dikerjakan ' + soal + ' dari ' + (data.tugas.jumlahSoal * total) + '.';
+    }
     if (data.tugas.dicekPada) {
       teks += ' Tersimpan ' + formatWaktu(data.tugas.dicekPada) + ': ' + data.tugas.sudah + ' sudah, ' + data.tugas.belum + ' belum.';
     } else {
@@ -3264,12 +3409,23 @@
     var payload = {
       id: getValue('tugas-form-id'),
       tanggal: getValue('tugas-tanggal') || todayStr(),
-      jenis: getValue('tugas-form-jenis'),
+      kategori: getValue('tugas-form-kategori'),
+      subtes: getValue('tugas-form-subtes'),
+      jumlahSoal: getValue('tugas-form-jumlah-soal'),
       judul: getValue('tugas-form-judul'),
       uraian: getValue('tugas-form-uraian')
     };
-    if (payload.jenis === 'LAINNYA' && !payload.judul) {
-      showError('tugas-form-error', 'Tulis nama tugas untuk jenis "Tugas Lainnya".');
+    if (!payload.kategori) {
+      showError('tugas-form-error', 'Pilih tugas: Pengerjaan Soal TKA atau Pengerjaan Soal UTBK.');
+      return;
+    }
+    if (!payload.subtes) {
+      showError('tugas-form-error', 'Pilih subtes yang dikerjakan.');
+      return;
+    }
+    var n = Number(payload.jumlahSoal);
+    if (!payload.jumlahSoal || !isFinite(n) || n < 1 || n > 500 || Math.floor(n) !== n) {
+      showError('tugas-form-error', 'Isi jumlah soal yang ditugaskan (1–500).');
       return;
     }
     setBusy('tugas-form-save-button', true, 'Menyimpan...');
@@ -3295,18 +3451,72 @@
     });
   }
 
+  function elCek(attr, id) {
+    return document.querySelector('#tugas-cek-table-body [' + attr + '="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+  }
+
+  /** Mengatur satu baris: sudah/tidak, terlambat, dan jumlah soal. */
+  function setCentangMurid(id, nilai) {
+    var data = State.tugas.hari;
+    if (!data || !data.tugas) return;
+    var m = data.murid.filter(function (x) { return x.id === id; })[0];
+    var target = data.tugas.jumlahSoal || 0;
+    State.tugas.centang[id] = nilai;
+    var cb = elCek('data-tugas-murid', id);
+    if (cb) cb.checked = nilai;
+    var tgl = elCek('data-tugas-selesai', id);
+    var telat = elCek('data-tugas-telat', id);
+    var soal = elCek('data-tugas-soal', id);
+    if (nilai) {
+      // v1.10: murid yang baru dicentang dianggap mengumpulkan hari ini.
+      // Bila hari ini lewat dari tanggal tugas, otomatis tercatat terlambat. Tanggal bisa diubah.
+      if (!State.tugas.selesai[id] && !(m && m.status === 'SUDAH')) {
+        State.tugas.selesai[id] = data.hariIni < data.tugas.tanggal ? data.tugas.tanggal : data.hariIni;
+      }
+      if (!State.tugas.soal[id] && target) State.tugas.soal[id] = String(target);
+    } else {
+      State.tugas.selesai[id] = m && m.status === 'SUDAH' ? (m.selesai || '') : '';
+      State.tugas.soal[id] = '';
+    }
+    if (tgl) { tgl.disabled = !nilai; tgl.value = nilai ? State.tugas.selesai[id] : ''; }
+    if (telat) telat.innerHTML = nilai ? teksTelat(id) : '';
+    if (soal) { soal.disabled = !nilai; soal.value = State.tugas.soal[id]; }
+    var ket = elCek('data-tugas-ket', id);
+    if (ket) ket.innerHTML = nilai ? keteranganSoal(State.tugas.soal[id], target) : '<span class="text-slate-400">-</span>';
+  }
+
   function onTugasCekChange(e) {
     var id = e.target.getAttribute('data-tugas-murid');
+    if (id) {
+      setCentangMurid(id, e.target.checked);
+      updateTugasRingkasan();
+      return;
+    }
+    var sid = e.target.getAttribute('data-tugas-selesai');
+    if (sid) {
+      State.tugas.selesai[sid] = e.target.value;
+      // Tanggal baru menggantikan tanda terlambat lama.
+      State.tugas.terlambat[sid] = false;
+      var telat = elCek('data-tugas-telat', sid);
+      if (telat) telat.innerHTML = teksTelat(sid);
+      updateTugasRingkasan();
+    }
+  }
+
+  function onTugasSoalInput(e) {
+    var id = e.target.getAttribute('data-tugas-soal');
     if (!id) return;
-    State.tugas.centang[id] = e.target.checked;
+    var data = State.tugas.hari;
+    State.tugas.soal[id] = e.target.value.trim();
+    var ket = elCek('data-tugas-ket', id);
+    if (ket && data && data.tugas) ket.innerHTML = keteranganSoal(State.tugas.soal[id], data.tugas.jumlahSoal || 0);
     updateTugasRingkasan();
   }
 
   function setSemuaCentang(nilai) {
     document.querySelectorAll('#tugas-cek-table-body [data-tugas-murid]').forEach(function (cb) {
       if (cb.disabled) return;
-      cb.checked = nilai;
-      State.tugas.centang[cb.getAttribute('data-tugas-murid')] = nilai;
+      setCentangMurid(cb.getAttribute('data-tugas-murid'), nilai);
     });
     updateTugasRingkasan();
   }
@@ -3315,10 +3525,34 @@
     var data = State.tugas.hari;
     if (!data || !data.tugas) return;
     var sudah = [];
+    var selesai = {};
+    var soal = {};
     var catatan = {};
+    var salah = '';
+    var salahTgl = '';
     data.murid.forEach(function (m) {
-      if (State.tugas.centang[m.id]) sudah.push(m.id);
+      if (!State.tugas.centang[m.id]) return;
+      sudah.push(m.id);
+      var tgl = State.tugas.selesai[m.id];
+      if (tgl) {
+        if (tgl < data.tugas.tanggal || tgl > data.hariIni) salahTgl = salahTgl || m.nama;
+        selesai[m.id] = tgl;
+      }
+      var v = State.tugas.soal[m.id];
+      if (v !== '' && v !== undefined) {
+        var n = Number(v);
+        if (!isFinite(n) || n < 1 || n > 1000 || Math.floor(n) !== n) salah = salah || m.nama;
+        soal[m.id] = n;
+      }
     });
+    if (salah) {
+      toast('Jumlah soal untuk ' + salah + ' harus bilangan bulat 1–1000.', 'error');
+      return;
+    }
+    if (salahTgl) {
+      toast('Tanggal dikumpulkan ' + salahTgl + ' harus antara tanggal tugas dan hari ini.', 'error');
+      return;
+    }
     document.querySelectorAll('#tugas-cek-table-body [data-tugas-catatan]').forEach(function (inp) {
       var v = inp.value.trim();
       if (v) catatan[inp.getAttribute('data-tugas-catatan')] = v;
@@ -3326,9 +3560,10 @@
     var belum = data.murid.length - sudah.length;
     var kirim = function () {
       setBusy('tugas-cek-save-button', true, 'Menyimpan...');
-      api('tugas.cek', { tugasId: data.tugas.id, sudah: sudah, catatan: catatan }).then(function (res) {
+      api('tugas.cek', { tugasId: data.tugas.id, sudah: sudah, selesai: selesai, soal: soal, catatan: catatan }).then(function (res) {
         setBusy('tugas-cek-save-button', false);
-        toast('Centang tersimpan: ' + res.sudah + ' sudah, ' + res.belum + ' belum.' +
+        toast('Centang tersimpan: ' + res.sudah + ' sudah' + (res.terlambat ? ' (' + res.terlambat + ' terlambat)' : '') + ', ' + res.belum + ' belum.' +
+          (res.soalTarget ? ' Soal dikerjakan ' + res.soalDikerjakan + ' dari ' + res.soalTarget + '.' : '') +
           (res.belum ? ' Tembusan terkirim ke ' + res.waliKelasDitembusi + ' wali kelas.' : ''), 'success');
         loadTugasHari();
       }, function (err) {
@@ -3345,7 +3580,7 @@
   /* --- Guru Wali: rekap per murid --- */
 
   function loadTugasRekap() {
-    var payload = { dari: getValue('tugas-rekap-dari'), sampai: getValue('tugas-rekap-sampai') };
+    var payload = { dari: getValue('tugas-rekap-dari'), sampai: getValue('tugas-rekap-sampai'), kategori: getValue('tugas-rekap-kategori') };
     if (payload.dari && payload.sampai && payload.dari > payload.sampai) {
       toast('Tanggal "Dari" harus sebelum tanggal "Sampai".', 'error');
       return Promise.resolve();
@@ -3368,12 +3603,18 @@
     var periode = rekap.dari || rekap.sampai
       ? 'Periode ' + (rekap.dari ? formatTanggal(rekap.dari) : 'awal') + ' s.d. ' + (rekap.sampai ? formatTanggal(rekap.sampai) : 'sekarang')
       : 'Semester ' + rekap.semester + ' (semester aktif)';
-    setText('tugas-rekap-periode', periode + ' · ' + rekap.jumlahTugas + ' tugas sudah dicentang. Kosongkan tanggal untuk melihat semester aktif.');
+    var perKat = (rekap.jumlahPerKategori || []).map(function (k) { return k.label + ' ' + k.jumlah; }).join(', ');
+    setText('tugas-rekap-periode', periode + ' · ' + rekap.jumlahTugas + ' tugas sudah dicentang' + (perKat ? ' (' + perKat + ')' : '') +
+      '. Kosongkan tanggal untuk melihat semester aktif.');
+    var selKat = function (pk) {
+      if (!pk || !pk.total) return '<span class="text-slate-400">-</span>';
+      return pk.sudah + '/' + pk.total;
+    };
     var hanyaBelum = byId('tugas-rekap-hanya-belum').checked;
     var list = rekap.murid.filter(function (m) { return !hanyaBelum || m.belum > 0; });
     byId('tugas-rekap-table-body').innerHTML = list.map(function (m) {
       var tanggal = m.belumList.map(function (b) {
-        return '<span class="mb-1 mr-1 inline-block rounded bg-red-50 px-1.5 py-0.5 text-xs text-red-700" title="' + escapeHtml(b.jenisLabel + ': ' + b.judul) + '">' +
+        return '<span class="mb-1 mr-1 inline-block rounded bg-red-50 px-1.5 py-0.5 text-xs text-red-700" title="' + escapeHtml(b.namaTugas) + '">' +
           escapeHtml(formatTanggal(b.tanggal)) + (b.tindakLanjut.length ? ' &#10003;' : '') + '</span>';
       }).join('') || '<span class="text-slate-400">-</span>';
       var persen = m.persen === null ? '-' : m.persen + '%';
@@ -3381,9 +3622,14 @@
         '<td class="px-4 py-3 text-sm"><span class="font-medium">' + escapeHtml(m.nama) + '</span>' +
         '<span class="block text-xs text-slate-500">NIS ' + escapeHtml(m.nis || '-') + ' · ' + escapeHtml(m.rombelNama) + '</span></td>' +
         '<td class="px-4 py-3 text-center text-sm">' + m.total + '</td>' +
-        '<td class="px-4 py-3 text-center text-sm text-emerald-700">' + m.sudah + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm text-emerald-700">' + m.tepat + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm text-amber-600">' + m.terlambat + (m.hariTerlambat ? '<span class="block text-xs">' + m.hariTerlambat + ' hari</span>' : '') + '</td>' +
         '<td class="px-4 py-3 text-center text-sm font-semibold ' + (m.belum ? 'text-red-700' : 'text-slate-500') + '">' + m.belum + '</td>' +
         '<td class="px-4 py-3 text-center text-sm">' + persen + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + (m.soalTarget ? m.soalDikerjakan + ' / ' + m.soalTarget +
+          '<span class="block">' + keteranganSoal(m.soalDikerjakan, m.soalTarget) + '</span>' : '-') + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + selKat(m.perKategori && m.perKategori.TKA) + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + selKat(m.perKategori && m.perKategori.UTBK) + '</td>' +
         '<td class="max-w-xs px-4 py-3">' + tanggal + '</td>' +
         '<td class="whitespace-nowrap px-4 py-3 text-right"><button type="button" class="btn-secondary btn-sm" data-action="tugas-rekap-pdf" data-id="' +
         escapeHtml(m.id) + '"' + (m.total ? '' : ' disabled') + '>Unduh PDF</button></td></tr>';
@@ -3393,9 +3639,10 @@
     byId('tugas-riwayat-table-body').innerHTML = riwayat.map(function (t) {
       return '<tr class="hover:bg-slate-50">' +
         '<td class="whitespace-nowrap px-4 py-3 text-sm">' + escapeHtml(namaHari(t.tanggal) + ', ' + formatTanggal(t.tanggal)) + '</td>' +
-        '<td class="px-4 py-3 text-sm">' + escapeHtml(t.jenisLabel) + '</td>' +
-        '<td class="px-4 py-3 text-sm">' + escapeHtml(t.judul) + '</td>' +
-        '<td class="px-4 py-3 text-center text-sm">' + (t.dicek ? t.sudah : '-') + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + badgeKategori(t.kategori, t.kategoriLabel) + ' ' + escapeHtml(t.subtesLabel || '') +
+          (t.jumlahSoal ? ' <span class="text-xs text-slate-500">(' + t.jumlahSoal + ' soal)</span>' : '') + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + (t.judul && t.judul !== t.subtesLabel ? escapeHtml(t.judul) : '<span class="text-slate-400">-</span>') + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + (t.dicek ? t.sudah + (t.terlambat ? '<span class="block text-xs text-amber-600">' + t.terlambat + ' terlambat</span>' : '') : '-') + '</td>' +
         '<td class="px-4 py-3 text-center text-sm">' + (t.dicek ? t.belum : '<span class="badge bg-amber-100 text-amber-800">Belum dicentang</span>') + '</td>' +
         '<td class="px-4 py-3 text-right"><button type="button" class="btn-secondary btn-sm" data-action="tugas-buka" data-id="' + escapeHtml(t.tanggal) + '">Buka</button></td></tr>';
     }).join('');
@@ -3404,7 +3651,7 @@
 
   function unduhRekapTugas(muridId) {
     generatePdf({
-      jenis: 'REKAP_TUGAS', muridId: muridId,
+      jenis: 'REKAP_TUGAS', muridId: muridId, kategori: getValue('tugas-rekap-kategori'),
       dari: getValue('tugas-rekap-dari'), sampai: getValue('tugas-rekap-sampai')
     }, 'Rekap tugas').catch(function () {});
   }
@@ -3414,11 +3661,245 @@
     activateTabById('tugas-tab-harian'); // memuat tugas tanggal itu
   }
 
+  /* --- Guru Wali: murid yang belum mengerjakan (v1.10) --- */
+
+  function loadTugasBelum() {
+    var payload = {
+      status: getValue('tugas-belum-status') || 'BELUM', kategori: getValue('tugas-belum-kategori'),
+      dari: getValue('tugas-belum-dari'), sampai: getValue('tugas-belum-sampai')
+    };
+    if (payload.dari && payload.sampai && payload.dari > payload.sampai) {
+      toast('Tanggal "Dari" harus sebelum tanggal "Sampai".', 'error');
+      return Promise.resolve();
+    }
+    return apiSafe('tugas.belum', payload, 'Memuat daftar...').then(function (data) {
+      State.tugas.belum = data;
+      renderTugasBelum();
+    }).catch(function () {});
+  }
+
+  function renderTugasBelum() {
+    var data = State.tugas.belum;
+    if (!data) return;
+    setText('tugas-belum-value-belum', String(data.ringkasan.belum));
+    setText('tugas-belum-value-terlambat', String(data.ringkasan.terlambat));
+    var periode = data.dari || data.sampai
+      ? 'Periode ' + (data.dari ? formatTanggal(data.dari) : 'awal') + ' s.d. ' + (data.sampai ? formatTanggal(data.sampai) : 'sekarang')
+      : 'Semester ' + data.semester + ' (semester aktif)';
+    setText('tugas-belum-periode', periode + '. Klik "Sudah Mengerjakan" bila murid mengumpulkan menyusul. Keterlambatan dihitung otomatis.');
+    byId('tugas-belum-table-body').innerHTML = data.items.map(function (x) {
+      var kunci = escapeHtml(x.tugasId + '|' + x.muridId);
+      var ket;
+      var aksi;
+      if (x.status === 'BELUM') {
+        ket = '<span class="badge bg-red-100 text-red-700">Belum mengerjakan</span>' +
+          '<span class="block text-xs text-slate-500">' + (x.hari ? 'Sudah lewat ' + x.hari + ' hari' : 'Hari ini') + '</span>';
+        aksi = '<button type="button" class="btn-primary btn-sm" data-action="tugas-susulan" data-id="' + kunci + '">Sudah Mengerjakan</button>';
+      } else {
+        ket = '<span class="badge bg-amber-100 text-amber-800">' + (x.hari === null ? 'Terlambat' : 'Terlambat ' + x.hari + ' hari') + '</span>' +
+          '<span class="block text-xs text-slate-500">' + (x.selesai ? 'Dikumpulkan ' + escapeHtml(formatTanggal(x.selesai)) : 'Tanggal tidak tercatat') +
+          (x.jumlahSoal ? ' · ' + x.soal + ' dari ' + x.jumlahSoal + ' soal' : '') + '</span>';
+        aksi = '<div class="flex justify-end gap-2"><button type="button" class="btn-secondary btn-sm" data-action="tugas-susulan" data-id="' + kunci + '">Ubah</button>' +
+          '<button type="button" class="btn-secondary btn-sm" data-action="tugas-jadi-belum" data-id="' + kunci + '">Jadikan Belum</button></div>';
+      }
+      return '<tr class="hover:bg-slate-50">' +
+        '<td class="whitespace-nowrap px-4 py-3 text-sm">' + escapeHtml(namaHari(x.tanggal) + ', ' + formatTanggal(x.tanggal)) + '</td>' +
+        '<td class="px-4 py-3 text-sm"><span class="font-medium">' + escapeHtml(x.nama) + '</span>' +
+          '<span class="block text-xs text-slate-500">NIS ' + escapeHtml(x.nis || '-') + ' · ' + escapeHtml(x.rombelNama) + '</span></td>' +
+        '<td class="px-4 py-3 text-sm">' + badgeKategori(x.kategori, x.kategoriLabel) + ' ' + namaTugasPendek(x) +
+          (x.catatan ? '<span class="block text-xs text-slate-500">Catatan: ' + escapeHtml(x.catatan) + '</span>' : '') + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + ket + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + (x.status === 'BELUM' ? teksTindakLanjut(x.tindakLanjut) : '<span class="text-slate-400">-</span>') + '</td>' +
+        '<td class="whitespace-nowrap px-4 py-3 text-right">' + aksi + '</td></tr>';
+    }).join('');
+    toggle('tugas-belum-empty', !data.items.length);
+  }
+
+  function cariBelum(kunci) {
+    var data = State.tugas.belum;
+    if (!data) return null;
+    return data.items.filter(function (x) { return x.tugasId + '|' + x.muridId === kunci; })[0] || null;
+  }
+
+  function updateSusulanPreview() {
+    var x = State.tugas.susulan;
+    if (!x) return;
+    var tgl = getValue('tugas-susulan-tanggal');
+    var teks = '-';
+    if (tgl) {
+      var h = selisihHari(x.tanggal, tgl);
+      if (h < 0) teks = 'Tanggal dikumpulkan tidak boleh sebelum tanggal tugas.';
+      else if (h === 0) teks = 'Tercatat tepat waktu (dikumpulkan pada tanggal tugas).';
+      else teks = 'Tercatat terlambat ' + h + ' hari.';
+    }
+    var soal = getValue('tugas-susulan-soal');
+    if (soal && x.jumlahSoal) {
+      var d = Number(soal) - x.jumlahSoal;
+      teks += ' ' + (d < 0 ? 'Kurang ' + (-d) + ' soal.' : (d > 0 ? 'Lebih ' + d + ' soal.' : 'Jumlah soal sesuai.'));
+    }
+    setText('tugas-susulan-preview', teks);
+  }
+
+  function openTugasSusulan(kunci) {
+    var x = cariBelum(kunci);
+    if (!x) return;
+    State.tugas.susulan = x;
+    var form = byId('tugas-susulan-form');
+    if (form) form.reset();
+    clearError('tugas-susulan-error');
+    setValue('tugas-susulan-tugas-id', x.tugasId);
+    setValue('tugas-susulan-murid-id', x.muridId);
+    setText('tugas-susulan-title', x.status === 'BELUM' ? 'Sudah Mengerjakan' : 'Ubah Tanggal Dikumpulkan');
+    setText('tugas-susulan-murid', x.nama + ' (' + x.rombelNama + ')');
+    setText('tugas-susulan-tugas', 'Tugas ' + formatTanggal(x.tanggal) + ': ' + (x.subtesLabel || x.kategoriLabel) + (x.jumlahSoal ? ', ' + x.jumlahSoal + ' soal' : ''));
+    var hariIni = State.tugas.belum ? State.tugas.belum.hariIni : todayStr();
+    var tgl = byId('tugas-susulan-tanggal');
+    tgl.min = x.tanggal;
+    tgl.max = hariIni;
+    tgl.value = x.selesai || hariIni;
+    setValue('tugas-susulan-soal', x.status === 'TERLAMBAT' && x.soal ? String(x.soal) : (x.jumlahSoal ? String(x.jumlahSoal) : ''));
+    updateSusulanPreview();
+    openModal('modal-tugas-susulan');
+  }
+
+  function submitTugasSusulan(e) {
+    e.preventDefault();
+    var x = State.tugas.susulan;
+    if (!x) return;
+    clearError('tugas-susulan-error');
+    var tanggal = getValue('tugas-susulan-tanggal');
+    var soal = getValue('tugas-susulan-soal');
+    var hariIni = State.tugas.belum ? State.tugas.belum.hariIni : todayStr();
+    if (!tanggal || tanggal < x.tanggal || tanggal > hariIni) {
+      showError('tugas-susulan-error', 'Tanggal dikumpulkan harus antara ' + formatTanggal(x.tanggal) + ' dan hari ini.');
+      return;
+    }
+    var n = Number(soal);
+    if (!soal || !isFinite(n) || n < 1 || n > 1000 || Math.floor(n) !== n) {
+      showError('tugas-susulan-error', 'Isi jumlah soal yang dikerjakan (1–1000).');
+      return;
+    }
+    setBusy('tugas-susulan-save-button', true, 'Menyimpan...');
+    api('tugas.susulan', { tugasId: x.tugasId, muridId: x.muridId, status: 'SUDAH', tanggal: tanggal, soal: n }).then(function (res) {
+      setBusy('tugas-susulan-save-button', false);
+      closeModal('modal-tugas-susulan');
+      toast(x.nama + ': ' + (res.status === 'TERLAMBAT' ? 'tercatat terlambat ' + res.hariTerlambat + ' hari.' : 'tercatat tepat waktu.'), 'success');
+      loadTugasBelum();
+    }, function (err) {
+      setBusy('tugas-susulan-save-button', false);
+      showError('tugas-susulan-error', err.message);
+    });
+  }
+
+  function jadikanBelum(kunci) {
+    var x = cariBelum(kunci);
+    if (!x) return;
+    confirmDialog('Jadikan Belum Mengerjakan', x.nama + ' akan dicatat belum mengerjakan tugas ' + formatTanggal(x.tanggal) +
+      ' dan kembali masuk tembusan Wali Kelas.', 'Ya, Jadikan Belum').then(function (ya) {
+      if (!ya) return;
+      apiSafe('tugas.susulan', { tugasId: x.tugasId, muridId: x.muridId, status: 'BELUM' }, 'Menyimpan...').then(function () {
+        toast(x.nama + ' dicatat belum mengerjakan.', 'success');
+        loadTugasBelum();
+      }).catch(function () {});
+    });
+  }
+
+  /* --- Guru Wali: Jurnal Pemantauan Tugas (v1.10) --- */
+
+  var LABEL_STATUS_PT = {
+    '': 'Semua murid', TEPAT: 'Selalu tepat waktu', TERLAMBAT: 'Pernah terlambat',
+    TIDAK: 'Pernah tidak mengerjakan', BERMASALAH: 'Bermasalah'
+  };
+
+  function loadJurnalPemantauan() {
+    if (!hasRole('GURU_WALI')) return Promise.resolve();
+    var payload = {
+      status: getValue('jurnal-pt-status'), kategori: getValue('jurnal-pt-kategori'),
+      dari: getValue('jurnal-pt-dari'), sampai: getValue('jurnal-pt-sampai')
+    };
+    if (payload.dari && payload.sampai && payload.dari > payload.sampai) {
+      toast('Tanggal "Dari" harus sebelum tanggal "Sampai".', 'error');
+      return Promise.resolve();
+    }
+    return apiSafe('tugas.jurnal', payload, 'Memuat jurnal...').then(function (data) {
+      State.jurnalPt = data;
+      renderJurnalPemantauan();
+    }).catch(function () {});
+  }
+
+  function renderJurnalPemantauan() {
+    var d = State.jurnalPt;
+    if (!d) return;
+    var rk = d.ringkasan;
+    setText('jurnal-pt-value-tugas', String(rk.jumlahTugas));
+    setText('jurnal-pt-value-dicek', rk.sudahDicek + ' / ' + rk.jumlahTugas);
+    setText('jurnal-pt-value-hari-sama', String(rk.dicekTepatHari));
+    setText('jurnal-pt-value-bermasalah', String(rk.murid.BERMASALAH));
+    var sel = byId('jurnal-pt-status');
+    if (sel) {
+      Array.prototype.forEach.call(sel.options, function (o) {
+        var n = o.value ? rk.murid[o.value] : rk.murid.semua;
+        o.textContent = LABEL_STATUS_PT[o.value] + ' (' + n + ')';
+      });
+    }
+    var periode = d.dari || d.sampai
+      ? 'Periode ' + (d.dari ? formatTanggal(d.dari) : 'awal') + ' s.d. ' + (d.sampai ? formatTanggal(d.sampai) : 'sekarang')
+      : 'Semester ' + d.semester + ' (semester aktif)';
+    setText('jurnal-pt-periode', periode + '. Bermasalah = tidak mengerjakan atau terlambat ' + d.batasBermasalah +
+      ' kali atau lebih. Kosongkan tanggal untuk melihat semester aktif.');
+    byId('jurnal-pt-murid-body').innerHTML = d.murid.map(function (m) {
+      var status;
+      if (m.bermasalah) {
+        status = '<span class="badge bg-red-100 text-red-700">Bermasalah</span>' +
+          '<span class="block text-xs text-slate-500">' + escapeHtml(m.alasanBermasalah.join(', ')) + '</span>';
+      } else if (!m.total) {
+        status = '<span class="text-slate-400">Belum ada tugas</span>';
+      } else if (!m.tidak && !m.terlambat) {
+        status = '<span class="badge bg-emerald-100 text-emerald-800">Selalu tepat waktu</span>';
+      } else {
+        status = '<span class="badge bg-amber-100 text-amber-800">Perlu dipantau</span>';
+      }
+      return '<tr class="hover:bg-slate-50">' +
+        '<td class="px-4 py-3 text-sm"><span class="font-medium">' + escapeHtml(m.nama) + '</span>' +
+          '<span class="block text-xs text-slate-500">NIS ' + escapeHtml(m.nis || '-') + ' · ' + escapeHtml(m.rombelNama) + '</span></td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + m.total + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm text-emerald-700">' + m.tepat + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm text-amber-600">' + m.terlambat +
+          (m.hariTerlambat ? '<span class="block text-xs">' + m.hariTerlambat + ' hari</span>' : '') + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm font-semibold ' + (m.tidak ? 'text-red-700' : 'text-slate-500') + '">' + m.tidak + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + (m.soalTarget ? m.soalDikerjakan + ' / ' + m.soalTarget +
+          '<span class="block">' + keteranganSoal(m.soalDikerjakan, m.soalTarget) + '</span>' : '-') + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + status + '</td></tr>';
+    }).join('');
+    toggle('jurnal-pt-murid-empty', !d.murid.length);
+    byId('jurnal-pt-hari-body').innerHTML = d.hari.map(function (h) {
+      var dipantau;
+      if (!h.dicekPada) dipantau = '<span class="badge bg-red-100 text-red-700">Belum dicentang</span>';
+      else if (h.dicekTepatHari) dipantau = '<span class="badge bg-emerald-100 text-emerald-800">Di hari tugas</span><span class="block text-xs text-slate-500">' + escapeHtml(formatWaktu(h.dicekPada)) + '</span>';
+      else dipantau = '<span class="badge bg-amber-100 text-amber-800">Menyusul</span><span class="block text-xs text-slate-500">' + escapeHtml(formatWaktu(h.dicekPada)) + '</span>';
+      return '<tr class="hover:bg-slate-50">' +
+        '<td class="whitespace-nowrap px-4 py-3 text-sm">' + escapeHtml(namaHari(h.tanggal) + ', ' + formatTanggal(h.tanggal)) + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + badgeKategori(h.kategori, h.kategoriLabel) + ' ' + namaTugasPendek(h) + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + dipantau + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm text-emerald-700">' + (h.dicekPada ? h.tepat : '-') + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm text-amber-600">' + (h.dicekPada ? h.terlambat : '-') + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm text-red-700">' + (h.dicekPada ? h.belum : '-') + '</td>' +
+        '<td class="px-4 py-3 text-right"><button type="button" class="btn-secondary btn-sm" data-action="jurnal-buka-tugas" data-id="' + escapeHtml(h.tanggal) + '">Buka</button></td></tr>';
+    }).join('');
+    toggle('jurnal-pt-hari-empty', !d.hari.length);
+  }
+
+  function bukaTugasDariJurnal(tanggal) {
+    setValue('tugas-tanggal', tanggal);
+    showPage('tugas');
+    activateTabById('tugas-tab-harian');
+  }
+
   /* --- Wali Kelas / Kepala Sekolah: tembusan --- */
 
   function loadTugasTembusan() {
     var payload = {
-      rombelId: getValue('tugas-wk-rombel'), status: getValue('tugas-wk-status'),
+      rombelId: getValue('tugas-wk-rombel'), status: getValue('tugas-wk-status'), kategori: getValue('tugas-wk-kategori'),
       dari: getValue('tugas-wk-dari'), sampai: getValue('tugas-wk-sampai')
     };
     return apiSafe('tugas.tembusan', payload, 'Memuat tembusan...').then(function (data) {
@@ -3458,13 +3939,60 @@
         '<td class="whitespace-nowrap px-4 py-3 text-sm">' + escapeHtml(namaHari(it.tanggal) + ', ' + formatTanggal(it.tanggal)) + '</td>' +
         '<td class="px-4 py-3 text-sm"><span class="font-medium">' + escapeHtml(it.muridNama) + '</span>' +
         '<span class="block text-xs text-slate-500">' + escapeHtml(it.rombelNama) + ' · NIS ' + escapeHtml(it.nis || '-') + '</span></td>' +
-        '<td class="px-4 py-3 text-sm"><span class="badge bg-slate-100 text-slate-700">' + escapeHtml(it.jenisLabel) + '</span> ' + escapeHtml(it.judul) + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + badgeKategori(it.kategori, it.kategoriLabel) +
+        ' ' + namaTugasPendek(it) + '</td>' +
         '<td class="px-4 py-3 text-sm">' + escapeHtml(it.guruWaliNama) +
         (it.catatanGuruWali ? '<span class="block text-xs text-slate-500">Catatan: ' + escapeHtml(it.catatanGuruWali) + '</span>' : '') + '</td>' +
         '<td class="px-4 py-3 text-sm">' + teksTindakLanjut(it.tindakLanjut) + '</td>' +
         '<td class="whitespace-nowrap px-4 py-3 text-right">' + aksi + '</td></tr>';
     }).join('');
     toggle('tugas-wk-empty', !data.items.length);
+  }
+
+  /* --- Kepala Sekolah / WAKAKUR: keterlaksanaan penugasan per Guru Wali (v1.8) --- */
+
+  function loadTugasKeterlaksanaan() {
+    var payload = { kategori: getValue('tugas-kt-kategori'), dari: getValue('tugas-kt-dari'), sampai: getValue('tugas-kt-sampai') };
+    if (payload.dari && payload.sampai && payload.dari > payload.sampai) {
+      toast('Tanggal "Dari" harus sebelum tanggal "Sampai".', 'error');
+      return Promise.resolve();
+    }
+    return apiSafe('tugas.keterlaksanaan', payload, 'Memuat keterlaksanaan...').then(function (data) {
+      State.tugas.keterlaksanaan = data;
+      renderTugasKeterlaksanaan();
+    }).catch(function () {});
+  }
+
+  function renderTugasKeterlaksanaan() {
+    var data = State.tugas.keterlaksanaan;
+    if (!data) return;
+    var r = data.ringkasan;
+    setText('tugas-kt-summary-guru', r.guruAktif + ' / ' + r.guruWali);
+    setText('tugas-kt-summary-tka', String(r.tugasTka));
+    setText('tugas-kt-summary-utbk', String(r.tugasUtbk));
+    setText('tugas-kt-summary-ketuntasan', r.ketuntasan === null ? '-' : r.ketuntasan + '%');
+    var periode = data.dari || data.sampai
+      ? 'Periode ' + (data.dari ? formatTanggal(data.dari) : 'awal') + ' s.d. ' + (data.sampai ? formatTanggal(data.sampai) : 'sekarang')
+      : 'Semester ' + data.semester + ' Tahun Ajaran ' + data.tahunAjaran;
+    setText('tugas-kt-periode', periode + '. Ketuntasan = persentase centang "sudah" dari semua centang murid. Kosongkan tanggal untuk semester aktif.');
+    byId('tugas-kt-table-body').innerHTML = data.guru.map(function (g) {
+      var ketuntasan = g.ketuntasan === null ? '<span class="text-slate-400">-</span>'
+        : '<span class="font-semibold ' + (g.ketuntasan >= 75 ? 'text-emerald-700' : (g.ketuntasan >= 50 ? 'text-amber-600' : 'text-red-700')) + '">' + g.ketuntasan + '%</span>';
+      var dicek = g.jumlahTugas ? g.tugasDicek + '/' + g.jumlahTugas +
+        (g.belumDicek ? '<span class="block text-xs text-amber-600">' + g.belumDicek + ' belum dicentang</span>' : '') : '-';
+      return '<tr class="hover:bg-slate-50">' +
+        '<td class="px-4 py-3 text-sm"><span class="font-medium">' + escapeHtml(g.nama) + '</span>' +
+        '<span class="block text-xs text-slate-500">' + escapeHtml(g.email) + '</span></td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + g.jumlahMurid + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + g.tugasTka + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + g.tugasUtbk + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + dicek + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + ketuntasan + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + (g.soalTarget ? g.soalDikerjakan + ' / ' + g.soalTarget : '-') + '</td>' +
+        '<td class="whitespace-nowrap px-4 py-3 text-sm">' + (g.terakhirTugas ? escapeHtml(formatTanggal(g.terakhirTugas))
+          : '<span class="badge bg-amber-100 text-amber-800">Belum memberi tugas</span>') + '</td></tr>';
+    }).join('');
+    toggle('tugas-kt-empty', !data.guru.length);
   }
 
   function openTindakLanjutTugas(kunci) {
@@ -3476,7 +4004,7 @@
     setValue('tugas-tl-tugas-id', it.tugasId);
     setValue('tugas-tl-murid-id', it.muridId);
     byId('tugas-tl-info').innerHTML = '<b>' + escapeHtml(it.muridNama) + '</b> (' + escapeHtml(it.rombelNama) + ') belum mengerjakan tugas ' +
-      escapeHtml(it.jenisLabel) + ': "' + escapeHtml(it.judul) + '" pada ' + escapeHtml(formatTanggal(it.tanggal)) + '.' +
+      escapeHtml(it.namaTugas) + ' pada ' + escapeHtml(formatTanggal(it.tanggal)) + '.' +
       '<span class="block text-xs text-slate-500">Dilaporkan oleh ' + escapeHtml(it.guruWaliNama) +
       (it.catatanGuruWali ? '. Catatan: ' + escapeHtml(it.catatanGuruWali) : '') + '.</span>';
     var riwayat = byId('tugas-tl-riwayat');
@@ -3525,7 +4053,17 @@
     return hasRole('KEPALA_SEKOLAH') ? getValue('jurnal-filter-guru-wali') : '';
   }
 
+  /** v1.10: Guru Wali membuka tab Pemantauan Tugas lebih dulu. Peran lain langsung ke Catatan Kegiatan. */
   function loadJurnal() {
+    if (!hasRole('GURU_WALI')) {
+      show('jurnal-panel-kegiatan');
+      return loadJurnalKegiatan();
+    }
+    var kegiatanAktif = byId('jurnal-panel-kegiatan') && !byId('jurnal-panel-kegiatan').classList.contains('hidden');
+    return kegiatanAktif ? loadJurnalKegiatan() : loadJurnalPemantauan();
+  }
+
+  function loadJurnalKegiatan() {
     var semester = getValue('jurnal-filter-semester') || semesterAktif();
     var payload = {
       semester: semester,
@@ -4005,12 +4543,18 @@
       return '<tr class="hover:bg-slate-50">' +
         '<td class="whitespace-nowrap px-4 py-3 text-sm">' + escapeHtml(formatTanggal(r.diajukanPada)) + '</td>' +
         '<td class="px-4 py-3 text-sm font-medium text-slate-800">' + escapeHtml(r.muridNama) + baru + '</td>' +
-        '<td class="px-4 py-3 text-sm">' + escapeHtml(r.guruWaliNama || '-') + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + escapeHtml(teksPerujuk(r)) + '</td>' +
         '<td class="px-4 py-3 text-sm">' + escapeHtml(r.guruBkNama || '-') + '</td>' +
         '<td class="px-4 py-3 text-sm">' + statusBadge(r.status) + '</td>' +
         '<td class="whitespace-nowrap px-4 py-3 text-right text-sm"><button type="button" class="btn-secondary btn-sm" data-action="rujukan-detail" data-id="' +
         escapeHtml(r.id) + '">Detail</button></td></tr>';
     }).join('');
+  }
+
+  /** v1.9.1: nama perujuk beserta jabatannya (Wali Kelas, atau Guru Wali untuk data lama). */
+  function teksPerujuk(r) {
+    var nama = r.perujukNama || r.guruWaliNama || '-';
+    return r.perujukJabatan ? nama + ' (' + r.perujukJabatan + ')' : nama;
   }
 
   /** Mengisi select kasus terbuka milik satu murid. */
@@ -4132,7 +4676,7 @@
     setText('rujukan-detail-murid', d.murid ? d.murid.nama + ' (NIS ' + d.murid.nis + ')' : '-');
     setText('rujukan-detail-rombel', d.murid ? d.murid.rombelNama : '-');
     setBadge('rujukan-detail-status', r.status);
-    setText('rujukan-detail-guru-wali', r.guruWaliNama);
+    setText('rujukan-detail-guru-wali', teksPerujuk(r));
     setText('rujukan-detail-guru-bk', r.guruBkNama);
     setText('rujukan-detail-diajukan', formatWaktu(r.diajukanPada));
     setText('rujukan-detail-diproses', r.diprosesPada ? formatWaktu(r.diprosesPada) : '-');
@@ -4181,7 +4725,8 @@
 
     renderDokumenList('rujukan-detail-dokumen-list', d.dokumen, 'Belum ada dokumen rujukan.');
 
-    var owner = r.guruWaliEmail === me && hasRole('GURU_WALI');
+    // v1.9.1: tombol ubah hanya untuk Wali Kelas murid ini (tanda dari server).
+    var owner = !!d.bolehKelola && hasRole('WALI_KELAS');
     toggle('rujukan-detail-batal-button', owner && r.status === 'DIAJUKAN');
     toggle('rujukan-detail-edit-button', owner && r.status === 'DIAJUKAN');
     toggle('rujukan-detail-ajukan-ulang-button', owner && r.status === 'DIKEMBALIKAN');
@@ -4227,7 +4772,7 @@
     if (!d) return;
     confirmDialog('Batalkan Rujukan', 'Rujukan untuk ' + (d.murid ? d.murid.nama : 'murid ini') + ' akan dibatalkan. Status kasus dikembalikan.', 'Ya, Batalkan').then(function (ok) {
       if (!ok) return;
-      apiSafe('rujukan.batal', { id: d.rujukan.id, alasan: 'Dibatalkan oleh Guru Wali sebelum diproses.' }, 'Membatalkan...').then(function () {
+      apiSafe('rujukan.batal', { id: d.rujukan.id, alasan: 'Dibatalkan oleh Wali Kelas sebelum diproses.' }, 'Membatalkan...').then(function () {
         toast('Rujukan dibatalkan.', 'success');
         openRujukanDetail(d.rujukan.id);
         if (State.currentPage === 'rujukan') loadRujukan();
@@ -4684,13 +5229,14 @@
     var tbody = byId('laporan-rekap-table-body');
     if (!tbody) return;
     tbody.innerHTML = list.map(function (b) {
-      var lengkap = b.aspekTerisi >= rekap.jumlahAspek;
       return '<tr class="hover:bg-slate-50">' +
         '<td class="px-4 py-3 text-sm"><p class="font-medium text-slate-800">' + escapeHtml(b.nama) + '</p><p class="text-xs text-slate-500">' + escapeHtml(b.nis) + '</p></td>' +
-        '<td class="px-4 py-3 text-center text-sm"><span class="badge ' + (lengkap ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700') + '">' +
-        b.aspekTerisi + '/' + rekap.jumlahAspek + '</span></td>' +
-        '<td class="px-4 py-3 text-center text-sm">' + b.jumlahKegiatan + '</td>' +
-        '<td class="px-4 py-3 text-center text-sm">' + b.kasusTerbuka + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + b.jumlahTugas + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm text-emerald-700">' + b.tepat + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm text-amber-600">' + b.terlambat + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm font-semibold ' + (b.tidak ? 'text-red-700' : 'text-slate-500') + '">' + b.tidak + '</td>' +
+        '<td class="px-4 py-3 text-center text-sm">' + (b.soalTarget ? b.soalDikerjakan + ' / ' + b.soalTarget +
+          '<span class="block">' + keteranganSoal(b.soalDikerjakan, b.soalTarget) + '</span>' : '-') + '</td>' +
         '<td class="px-4 py-3 text-sm">' + statusBadge(b.statusLaporan) + '</td>' +
         '<td class="whitespace-nowrap px-4 py-3 text-right text-sm"><button type="button" class="btn-secondary btn-sm" data-action="laporan-open" data-id="' +
         escapeHtml(b.muridId) + '">Buka</button></td></tr>';
@@ -4718,28 +5264,36 @@
     setValue('laporan-editor-semester', d.semester);
     setValue('laporan-editor-tahun-ajaran-id', d.tahunAjaranId);
 
-    byId('laporan-editor-aspek-table-body').innerHTML = d.aspek.map(function (a) {
-      return '<tr><td class="px-4 py-2 text-sm font-medium">' + escapeHtml(a.aspek) + '</td>' +
-        '<td class="px-4 py-2 text-sm">' + (a.nilai ? escapeHtml(a.nilai) + ' - ' + escapeHtml(a.label) : '<span class="text-amber-600">Belum dinilai</span>') + '</td>' +
-        '<td class="px-4 py-2 text-sm text-slate-600">' + (a.deskripsi ? nl2br(a.deskripsi) : '-') + '</td></tr>';
+    // v1.9: rekap pengerjaan tugas persiapan TKA dan UTBK
+    var t = d.tugas || {
+      total: 0, tepat: 0, terlambat: 0, tidak: 0, soalTarget: 0, soalDikerjakan: 0, keteranganSoal: '-',
+      perKategori: [], perSubtes: [], tidakDikerjakan: []
+    };
+    setText('laporan-editor-tugas-total', String(t.total));
+    setText('laporan-editor-tugas-tepat', String(t.tepat));
+    setText('laporan-editor-tugas-terlambat', String(t.terlambat) + (t.hariTerlambat ? ' (' + t.hariTerlambat + ' hari)' : ''));
+    setText('laporan-editor-tugas-tidak', String(t.tidak));
+    setText('laporan-editor-tugas-soal', t.soalDikerjakan + ' / ' + t.soalTarget);
+    setText('laporan-editor-tugas-keterangan', t.soalTarget ? 'Keterangan: ' + t.keteranganSoal : 'Belum ada tugas dengan jumlah soal.');
+    byId('laporan-editor-tugas-kategori').innerHTML = t.perKategori.map(function (k) {
+      return '<li>' + escapeHtml(k.label) + ': ' + (k.total ? k.sudah + ' dari ' + k.total + ' tugas (' + Math.round(k.sudah * 100 / k.total) + '%)' : 'belum ada tugas') + '</li>';
     }).join('');
-
-    byId('laporan-editor-kegiatan-list').innerHTML = d.kegiatan.map(function (k) {
-      return '<li>' + escapeHtml(formatTanggal(k.tanggal)) + ' · <span class="font-medium">' + escapeHtml(k.jenis) + '</span> · ' + escapeHtml(k.judul) + '</li>';
+    byId('laporan-editor-subtes-table-body').innerHTML = t.perSubtes.map(function (s) {
+      return '<tr><td class="px-4 py-2 text-sm">' + badgeKategori(s.kategori, s.kategori || 'Lama') + ' ' + escapeHtml(s.subtesLabel) + '</td>' +
+        '<td class="px-4 py-2 text-center text-sm">' + s.tugas + '</td>' +
+        '<td class="px-4 py-2 text-center text-sm text-emerald-700">' + s.tepat + '</td>' +
+        '<td class="px-4 py-2 text-center text-sm text-amber-600">' + s.terlambat + '</td>' +
+        '<td class="px-4 py-2 text-center text-sm text-red-700">' + s.tidak + '</td>' +
+        '<td class="px-4 py-2 text-center text-sm">' + s.soalDikerjakan + ' / ' + s.soalTarget + '</td>' +
+        '<td class="px-4 py-2 text-sm">' + keteranganSoal(s.soalDikerjakan, s.soalTarget) + '</td></tr>';
     }).join('');
-    toggle('laporan-editor-kegiatan-empty', !d.kegiatan.length);
-
-    byId('laporan-editor-kasus-list').innerHTML = d.kasus.map(function (k) {
-      return '<li class="flex flex-wrap items-center gap-2">' + escapeHtml(k.judul) + ' <span class="text-xs text-slate-500">(' + escapeHtml(k.kategori) + ')</span> ' + statusBadge(k.status) + '</li>';
+    toggle('laporan-editor-subtes-empty', !t.perSubtes.length);
+    byId('laporan-editor-tidak-list').innerHTML = t.tidakDikerjakan.map(function (x) {
+      return '<li class="rounded-lg border border-red-100 bg-red-50/50 px-3 py-2"><p class="font-medium">' + escapeHtml(formatTanggal(x.tanggal)) + ' · ' + escapeHtml(x.namaTugas) + '</p>' +
+        (x.catatan ? '<p class="text-xs text-slate-500">Catatan: ' + escapeHtml(x.catatan) + '</p>' : '') +
+        '<div class="mt-1 text-xs">' + teksTindakLanjut(x.tindakLanjut) + '</div></li>';
     }).join('');
-    toggle('laporan-editor-kasus-empty', !d.kasus.length);
-
-    setText('laporan-editor-komunikasi-count', String(d.jumlahKomunikasi));
-
-    byId('laporan-editor-rujukan-list').innerHTML = d.rujukan.map(function (r) {
-      return '<li class="flex items-center gap-2">' + escapeHtml(formatTanggal(r.diajukanPada)) + ' ' + statusBadge(r.status) + '</li>';
-    }).join('');
-    toggle('laporan-editor-rujukan-empty', !d.rujukan.length);
+    toggle('laporan-editor-tidak-empty', !t.tidakDikerjakan.length);
 
     setValue('laporan-editor-catatan', d.laporan.catatanGuruWali);
     setValue('laporan-editor-rekomendasi', d.laporan.rekomendasi);
@@ -4784,9 +5338,8 @@
     clearError('laporan-editor-error');
     var payload = laporanPayload();
     var d = State.laporan.current;
-    var kosong = d.aspek.filter(function (a) { return !a.nilai; }).length;
     var pesan = 'Laporan akan dikunci dan PDF berkop disimpan ke arsip.';
-    if (kosong) pesan += ' Perhatian: ' + kosong + ' aspek belum dinilai.';
+    if (!d.tugas || !d.tugas.total) pesan += ' Perhatian: belum ada tugas yang dicentang pada semester ini.';
     if (!payload.catatanGuruWali) pesan += ' Catatan Guru Wali masih kosong.';
     confirmDialog('Finalisasi Laporan', pesan, 'Ya, Finalisasi').then(function (ok) {
       if (!ok) return;
@@ -4843,7 +5396,7 @@
   var URGENSI_URUT = { TINGGI: 0, SEDANG: 1, RENDAH: 2 };
 
   function canOpenKasusDetail() {
-    return hasAnyRole(['GURU_WALI', 'KEPALA_SEKOLAH']);
+    return hasAnyRole(['GURU_WALI', 'WALI_KELAS', 'KEPALA_SEKOLAH']);
   }
 
   function loadKasus() {
@@ -4886,7 +5439,8 @@
     var tbody = byId('kasus-table-body');
     if (!tbody) return;
     tbody.innerHTML = list.map(function (k) {
-      var aksi = canOpenKasusDetail()
+      // v1.9.1: server menandai kasus yang boleh dibuka lengkap (bolehBuka).
+      var aksi = canOpenKasusDetail() && k.bolehBuka !== false
         ? '<button type="button" class="btn-secondary btn-sm" data-action="kasus-detail" data-id="' + escapeHtml(k.id) + '">Detail</button>'
         : '<span class="text-xs text-slate-400">Ringkasan</span>';
       return '<tr class="hover:bg-slate-50">' +
@@ -5027,7 +5581,8 @@
     }).join('');
     toggle('kasus-detail-penanganan-empty', !entri.length);
 
-    var owner = k.guruWaliEmail === me && hasRole('GURU_WALI');
+    // v1.9.1: pengelola kasus = Wali Kelas murid ini (tanda dari server).
+    var owner = !!d.bolehKelola && hasRole('WALI_KELAS');
     var aktif = k.status !== 'SELESAI';
     toggle('kasus-penanganan-form', owner && aktif);
     if (owner && aktif) {
@@ -5071,7 +5626,8 @@
 
     var rujukanBerjalan = (d.rujukan || []).some(function (r) { return r.status === 'DIAJUKAN' || r.status === 'DITERIMA'; });
     toggle('kasus-detail-tutup-button', owner && aktif);
-    toggle('kasus-detail-agenda-button', owner && aktif);
+    // Agenda tindak lanjut tetap fitur Guru Wali dan Guru BK, tidak untuk Wali Kelas.
+    toggle('kasus-detail-agenda-button', owner && aktif && hasRole('GURU_WALI'));
     toggle('kasus-detail-rujuk-button', owner && aktif && !rujukanBerjalan);
     toggle('kasus-detail-edit-button', owner && aktif);
   }
@@ -6066,6 +6622,9 @@
     'perwalian-lepas': lepasPerwalian,
     'tugas-rekap-pdf': unduhRekapTugas,
     'tugas-buka': bukaTugasTanggal,
+    'tugas-susulan': openTugasSusulan,
+    'tugas-jadi-belum': jadikanBelum,
+    'jurnal-buka-tugas': bukaTugasDariJurnal,
     'tugas-tindak-lanjut': openTindakLanjutTugas,
     'pengajuan-tolak': tolakPengajuanSandi,
     'ta-edit': openTaForm,
@@ -6194,8 +6753,7 @@
     // Dashboard
     on('dashboard-refresh-button', 'click', loadDashboard);
     on('dashboard-quick-jurnal-button', 'click', function () { showPage('jurnal'); openJurnalForm(null); });
-    on('dashboard-quick-pemantauan-button', 'click', function () { showPage('pemantauan'); });
-    on('dashboard-quick-rujukan-button', 'click', function () { showPage('rujukan'); openRujukanForm('create', null); });
+    on('dashboard-quick-tugas-button', 'click', function () { showPage('tugas'); });
     on('dashboard-quick-agenda-button', 'click', function () { State.agenda.returnToKasus = ''; openAgendaForm(null, null); });
 
     // Data Murid
@@ -6223,6 +6781,7 @@
     on('murid-import-textarea', 'input', debounce(refreshImportPreview, 400));
     on('murid-import-submit-button', 'click', submitMuridImport);
 
+
     // Jurnal Tugas Siswa (v1.6)
     on('tugas-tanggal', 'change', function () { if (getValue('tugas-tanggal')) loadTugasHari(); });
     on('tugas-tanggal-prev', 'click', function () { gantiTanggalTugas(geserTanggal(getValue('tugas-tanggal'), -1)); });
@@ -6231,6 +6790,8 @@
     on('tugas-form', 'submit', submitTugas);
     on('tugas-form-hapus-button', 'click', hapusTugas);
     on('tugas-cek-table-body', 'change', onTugasCekChange);
+    on('tugas-cek-table-body', 'input', onTugasSoalInput);
+    on('tugas-form-kategori', 'change', function () { isiSubtes(getValue('tugas-form-kategori'), ''); });
     on('tugas-cek-semua-button', 'click', function () { setSemuaCentang(true); });
     on('tugas-cek-kosongkan-button', 'click', function () { setSemuaCentang(false); });
     on('tugas-cek-save-button', 'click', simpanCentangTugas);
@@ -6241,7 +6802,22 @@
     on('tugas-wk-dari', 'change', loadTugasTembusan);
     on('tugas-wk-sampai', 'change', loadTugasTembusan);
     on('tugas-wk-refresh-button', 'click', loadTugasTembusan);
+    on('tugas-wk-kategori', 'change', loadTugasTembusan);
+    on('tugas-rekap-kategori', 'change', loadTugasRekap);
+    on('tugas-kt-tampil-button', 'click', loadTugasKeterlaksanaan);
+    on('tugas-kt-kategori', 'change', loadTugasKeterlaksanaan);
     on('tugas-tl-form', 'submit', submitTindakLanjutTugas);
+    // v1.10: Belum Mengerjakan dan Jurnal Pemantauan Tugas
+    on('tugas-belum-tampil-button', 'click', loadTugasBelum);
+    on('tugas-belum-status', 'change', loadTugasBelum);
+    on('tugas-belum-kategori', 'change', loadTugasBelum);
+    on('tugas-susulan-form', 'submit', submitTugasSusulan);
+    on('tugas-susulan-tanggal', 'change', updateSusulanPreview);
+    on('tugas-susulan-tanggal', 'input', updateSusulanPreview);
+    on('tugas-susulan-soal', 'input', updateSusulanPreview);
+    on('jurnal-pt-tampil-button', 'click', loadJurnalPemantauan);
+    on('jurnal-pt-status', 'change', loadJurnalPemantauan);
+    on('jurnal-pt-kategori', 'change', loadJurnalPemantauan);
 
     // Perwalian Kelas (v1.5)
     on('perwalian-filter-rombel', 'change', loadPerwalian);
