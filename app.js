@@ -42,6 +42,10 @@
  *  v1.10: Terlambat dihitung dari tanggal dikumpulkan (jumlah hari).
  *        Tab "Belum Mengerjakan" untuk memperbarui susulan. Jurnal
  *        Perwalian Guru Wali memuat Pemantauan Tugas dengan filter.
+ *  v1.11: Komunikasi orang tua dicatat Wali Kelas dan Guru BK, tidak
+ *        tampil untuk Guru Wali. Cetak rekap tugas untuk satu murid,
+ *        murid terpilih, atau semua murid dampingan. Guru mendaftar
+ *        sendiri di laman login; akun aktif setelah disetujui admin.
  *  Pasangan: index.html (v1.3) dan Code.gs v1.3.0 (backend)
  *
  *  Ringkasan alur
@@ -99,7 +103,7 @@
     pemantauan: 'Pemantauan 4 Aspek',
     kasus: 'Kasus & Penanganan',
     rujukan: 'Rujukan BK',
-    koordinasi: 'Koordinasi Walas/Ortu',
+    koordinasi: 'Koordinasi',
     agenda: 'Agenda Tindak Lanjut',
     laporan: 'Laporan Akhir Semester',
     pengaturan: 'Pengaturan'
@@ -114,7 +118,7 @@
     pemantauan: 'Perkembangan akademik, kompetensi, keterampilan, dan karakter.',
     kasus: 'Kebutuhan pendampingan murid dan riwayat penanganannya.',
     rujukan: 'Rujukan kepada Guru BK dan tindak lanjutnya.',
-    koordinasi: 'Koordinasi dengan Wali Kelas, Guru Mapel, dan orang tua.',
+    koordinasi: 'Koordinasi antarguru. Komunikasi orang tua dicatat Wali Kelas dan Guru BK.',
     agenda: 'Pengingat tindak lanjut. Agenda terdekat tampil di dashboard.',
     laporan: 'Laporan akhir semester per murid dampingan.',
     pengaturan: 'Identitas sekolah, pengguna, kelas, dan penugasan Guru Wali.'
@@ -163,6 +167,8 @@
     profilFields: PROFIL_FIELDS_FALLBACK,
     muridDampingan: [],
     muridKelas: [],
+    muridKomunikasi: [],
+    pengajuanAkunMenunggu: 0,
     muridMap: {},
     userMap: {},
     currentPage: '',
@@ -180,10 +186,10 @@
     agenda: { list: [], kasusMap: {}, returnToKasus: '' },
     laporan: { rekap: null, current: null },
     perwalian: { data: null, dipilih: {} },
-    tugas: { hari: null, centang: {}, rekap: null, riwayat: [], tembusan: null, belum: null },
+    tugas: { hari: null, centang: {}, rekap: null, riwayat: [], tembusan: null, belum: null, pilihRekap: {} },
     jurnalPt: null,
     impor: { rows: [], sandiBaru: [] },
-    pengaturan: { users: [], pengajuan: [], penugasan: [], tanpaWali: [], configLoaded: false, muridAktif: [] }
+    pengaturan: { users: [], pengajuan: [], pengajuanAkun: [], penugasan: [], tanpaWali: [], configLoaded: false, muridAktif: [] }
   };
 
   /* -------------------------------------------------------------------
@@ -893,6 +899,82 @@
     if (el) el.focus();
   }
 
+  /* --- v1.11: pendaftaran akun mandiri dari laman login --- */
+  function openDaftarAkun() {
+    var form = byId('daftar-akun-form');
+    if (form) form.reset();
+    clearError('daftar-akun-error');
+    hide('daftar-akun-sukses');
+    show('daftar-akun-save-button');
+    setText('daftar-akun-cancel-button', 'Batal');
+    setValue('daftar-akun-email', getValue('login-sandi-email'));
+    aturTampilSandiDaftar();
+    openModal('modal-daftar-akun');
+    var el = byId('daftar-akun-nama');
+    if (el) el.focus();
+  }
+
+  function aturTampilSandiDaftar() {
+    var tampil = !!(byId('daftar-akun-show') && byId('daftar-akun-show').checked);
+    ['daftar-akun-sandi', 'daftar-akun-konfirmasi'].forEach(function (id) {
+      var el = byId(id);
+      if (el) el.type = tampil ? 'text' : 'password';
+    });
+  }
+
+  function submitDaftarAkun(e) {
+    e.preventDefault();
+    clearError('daftar-akun-error');
+    var nama = getValue('daftar-akun-nama');
+    var email = getValue('daftar-akun-email').toLowerCase();
+    var sandi = String((byId('daftar-akun-sandi') || {}).value || '');
+    var konfirmasi = String((byId('daftar-akun-konfirmasi') || {}).value || '');
+    var peran = Array.prototype.filter.call(document.querySelectorAll('[data-daftar-peran]'), function (el) { return el.checked; })
+      .map(function (el) { return el.value; });
+    if (!nama) {
+      showError('daftar-akun-error', 'Isi nama lengkap.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showError('daftar-akun-error', 'Isi email yang valid.');
+      return;
+    }
+    if (sandi.length < 8) {
+      showError('daftar-akun-error', 'Sandi minimal 8 karakter.');
+      return;
+    }
+    if (sandi !== konfirmasi) {
+      showError('daftar-akun-error', 'Ulangi sandi belum sama.');
+      return;
+    }
+    var url = getWebAppUrl();
+    if (!url) {
+      showError('daftar-akun-error', 'Aplikasi belum tersambung ke server sekolah. Hubungi admin.');
+      return;
+    }
+    setBusy('daftar-akun-save-button', true, 'Mengirim...');
+    rawPost(url, { action: 'auth.daftar', payload: {
+      nama: nama, email: email, nip: getValue('daftar-akun-nip'), peran: peran,
+      sandi: sandi, konfirmasi: konfirmasi, catatan: getValue('daftar-akun-catatan')
+    } }, 45000).then(function (res) {
+      setBusy('daftar-akun-save-button', false);
+      if (!res || !res.ok) {
+        showError('daftar-akun-error', res && res.error ? res.error.message : 'Pendaftaran gagal dikirim.');
+        return;
+      }
+      ['daftar-akun-sandi', 'daftar-akun-konfirmasi'].forEach(function (id) { setValue(id, ''); });
+      var info = byId('daftar-akun-sukses');
+      if (info) info.textContent = res.data.pesan;
+      show('daftar-akun-sukses');
+      hide('daftar-akun-save-button');
+      setText('daftar-akun-cancel-button', 'Tutup');
+      setValue('login-sandi-email', email);
+    }, function (err) {
+      setBusy('daftar-akun-save-button', false);
+      showError('daftar-akun-error', err.message || 'Pendaftaran gagal dikirim.');
+    });
+  }
+
   function submitLupaSandi(e) {
     e.preventDefault();
     clearError('lupa-sandi-error');
@@ -1138,6 +1220,135 @@
     });
   }
 
+  /* --- v1.11: pengajuan aktivasi akun (SUPER_ADMIN) --- */
+  var LABEL_PERAN_AKUN = {
+    GURU_WALI: 'Guru Wali', WALI_KELAS: 'Wali Kelas', GURU_BK: 'Guru BK', GURU_MAPEL: 'Guru Mapel',
+    KEPALA_SEKOLAH: 'Kepala Sekolah', WAKAKUR: 'Wakakur', SUPER_ADMIN: 'Super Admin'
+  };
+
+  function labelPeranAkun(list) {
+    var arr = (list || []).map(function (r) { return LABEL_PERAN_AKUN[r] || r; });
+    return arr.length ? arr.join(', ') : '-';
+  }
+
+  function loadPengajuanAkun() {
+    if (!hasRole('SUPER_ADMIN')) return Promise.resolve();
+    return api('admin.akun.list', {}).then(function (res) {
+      State.pengaturan.pengajuanAkun = res.menunggu || [];
+      State.pengajuanAkunMenunggu = State.pengaturan.pengajuanAkun.length;
+      renderPengajuanAkun();
+    }).catch(function (err) {
+      toast(err.message || 'Pengajuan akun gagal dimuat.', 'error');
+    });
+  }
+
+  function renderPengajuanAkun() {
+    var list = State.pengaturan.pengajuanAkun || [];
+    toggle('pengajuan-akun-panel', list.length > 0);
+    setText('pengajuan-akun-count', String(list.length));
+    var tbody = byId('pengajuan-akun-table-body');
+    if (!tbody) return;
+    tbody.innerHTML = list.map(function (r) {
+      return '<tr>' +
+        '<td class="px-3 py-2 font-medium text-slate-800">' + escapeHtml(r.nama) + '</td>' +
+        '<td class="px-3 py-2">' + escapeHtml(r.email) + '</td>' +
+        '<td class="px-3 py-2">' + escapeHtml(r.nip || '-') + '</td>' +
+        '<td class="px-3 py-2">' + escapeHtml(labelPeranAkun(r.peranDiminta)) + '</td>' +
+        '<td class="px-3 py-2">' + escapeHtml(r.catatan || '-') + '</td>' +
+        '<td class="whitespace-nowrap px-3 py-2">' + escapeHtml(formatWaktu(r.diajukanPada)) + '</td>' +
+        '<td class="whitespace-nowrap px-3 py-2 text-right">' +
+          '<button type="button" class="btn-success btn-sm" data-action="akun-aktifkan" data-id="' + escapeHtml(r.id) + '">Aktifkan</button> ' +
+          '<button type="button" class="btn-secondary btn-sm" data-action="akun-tolak" data-id="' + escapeHtml(r.id) + '">Tolak</button>' +
+        '</td></tr>';
+    }).join('');
+  }
+
+  function cariPengajuanAkun(id) {
+    return (State.pengaturan.pengajuanAkun || []).filter(function (x) { return x.id === id; })[0] || null;
+  }
+
+  function openAktivasiAkun(id) {
+    var r = cariPengajuanAkun(id);
+    if (!r) {
+      toast('Pengajuan tidak ditemukan. Muat ulang daftar.', 'error');
+      return;
+    }
+    var form = byId('aktivasi-akun-form');
+    if (form) form.reset();
+    clearError('aktivasi-akun-error');
+    setValue('aktivasi-akun-id', r.id);
+    setText('aktivasi-akun-email', r.email);
+    setValue('aktivasi-akun-nama', r.nama);
+    setValue('aktivasi-akun-nip', r.nip || '');
+    var diminta = r.peranDiminta || [];
+    document.querySelectorAll('[data-aktivasi-peran]').forEach(function (el) {
+      el.checked = diminta.indexOf(el.value) !== -1;
+    });
+    setText('aktivasi-akun-diajukan', 'Peran yang diajukan: ' + labelPeranAkun(diminta) + '. Diajukan ' + formatWaktu(r.diajukanPada) + '.');
+    openModal('modal-aktivasi-akun');
+  }
+
+  function submitAktivasiAkun(e) {
+    e.preventDefault();
+    clearError('aktivasi-akun-error');
+    var roles = Array.prototype.filter.call(document.querySelectorAll('[data-aktivasi-peran]'), function (el) { return el.checked; })
+      .map(function (el) { return el.value; });
+    var nama = getValue('aktivasi-akun-nama');
+    if (!nama) {
+      showError('aktivasi-akun-error', 'Nama wajib diisi.');
+      return;
+    }
+    if (!roles.length) {
+      showError('aktivasi-akun-error', 'Pilih minimal satu peran.');
+      return;
+    }
+    setBusy('aktivasi-akun-save-button', true, 'Mengaktifkan...');
+    api('admin.akun.aktifkan', { id: getValue('aktivasi-akun-id'), roles: roles, nama: nama, nip: getValue('aktivasi-akun-nip') }).then(function () {
+      setBusy('aktivasi-akun-save-button', false);
+      closeModal('modal-aktivasi-akun');
+      toast('Akun diaktifkan. Guru dapat masuk dengan sandi yang ia buat.', 'success');
+      loadPengguna();
+      return refreshMaster().catch(function () {});
+    }, function (err) {
+      setBusy('aktivasi-akun-save-button', false);
+      showError('aktivasi-akun-error', err.message);
+    });
+  }
+
+  function openTolakAkun(id) {
+    var r = cariPengajuanAkun(id);
+    if (!r) {
+      toast('Pengajuan tidak ditemukan. Muat ulang daftar.', 'error');
+      return;
+    }
+    var form = byId('tolak-akun-form');
+    if (form) form.reset();
+    clearError('tolak-akun-error');
+    setValue('tolak-akun-id', r.id);
+    setText('tolak-akun-untuk', 'Pengajuan dari ' + r.nama + ' (' + r.email + ').');
+    openModal('modal-tolak-akun');
+  }
+
+  function submitTolakAkun(e) {
+    e.preventDefault();
+    clearError('tolak-akun-error');
+    setBusy('tolak-akun-save-button', true, 'Menyimpan...');
+    api('admin.akun.tolak', { id: getValue('tolak-akun-id'), alasan: getValue('tolak-akun-alasan') }).then(function () {
+      setBusy('tolak-akun-save-button', false);
+      closeModal('modal-tolak-akun');
+      toast('Pengajuan akun ditolak.', 'success');
+      loadPengajuanAkun();
+    }, function (err) {
+      setBusy('tolak-akun-save-button', false);
+      showError('tolak-akun-error', err.message);
+    });
+  }
+
+  function bukaPengajuanAkun() {
+    showPage('pengaturan');
+    activateTabById('pengaturan-tab-pengguna');
+  }
+
   /** Sandi sementara acak untuk admin. Tanpa huruf mirip (0/O, 1/l/I). */
   function buatSandiAcak() {
     var huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
@@ -1200,8 +1411,13 @@
       State.reloginWaiters.forEach(function (w) { w.reject(ApiError('AUTH', 'Anda telah keluar.')); });
       State.reloginWaiters = [];
       // v1.6: data tugas pengguna sebelumnya tidak boleh terbawa ke akun berikutnya.
-      State.tugas = { hari: null, centang: {}, rekap: null, riwayat: [], tembusan: null, keterlaksanaan: null, belum: null };
+      State.tugas = { hari: null, centang: {}, rekap: null, riwayat: [], tembusan: null, keterlaksanaan: null, belum: null, pilihRekap: {} };
       State.jurnalPt = null;
+      State.muridKomunikasi = [];
+      State.pengajuanAkunMenunggu = 0;
+      State.pengaturan.pengajuanAkun = [];
+      var pilihSemua = document.getElementById('tugas-rekap-pilih-semua');
+      if (pilihSemua) { pilihSemua.checked = false; pilihSemua.indeterminate = false; }
       // v1.7: setiap kelompok tab kembali ke tab pertama agar akun berikutnya mulai dari awal.
       document.querySelectorAll('[role="tablist"][data-tab-group]').forEach(function (g) {
         var pertama = g.querySelector('[data-tab-target]');
@@ -1217,7 +1433,7 @@
       var belumStatus = document.getElementById('tugas-belum-status');
       if (belumStatus) belumStatus.value = 'BELUM';
       ['tugas-cek-table-body', 'tugas-rekap-table-body', 'tugas-riwayat-table-body', 'tugas-wk-table-body',
-        'tugas-belum-table-body', 'jurnal-pt-murid-body', 'jurnal-pt-hari-body'].forEach(function (id) {
+        'tugas-belum-table-body', 'jurnal-pt-murid-body', 'jurnal-pt-hari-body', 'pengajuan-akun-table-body', 'komunikasi-table-body'].forEach(function (id) {
         var el = document.getElementById(id);
         if (el) el.innerHTML = '';
       });
@@ -1286,6 +1502,7 @@
       State.user.semuaPeran = (me.user.semuaPeran || me.user.roles || []).slice();
       State.user.peranTercatat = (me.user.roles || []).slice();
       State.pengajuanSandiMenunggu = Number(me.pengajuanSandiMenunggu) || 0;
+      State.pengajuanAkunMenunggu = Number(me.pengajuanAkunMenunggu) || 0;
       var langkah = Promise.resolve();
       if (me.user && me.user.wajibGantiSandi) {
         // Sandi sementara dari admin: wajib diganti sebelum data lain dimuat.
@@ -1301,6 +1518,9 @@
         if (State.pengajuanSandiMenunggu > 0 && semuaPeran().indexOf('SUPER_ADMIN') !== -1) {
           toast('Ada ' + State.pengajuanSandiMenunggu + ' pengajuan lupa sandi. Buka Pengaturan > Pengguna.', 'info');
         }
+        if (State.pengajuanAkunMenunggu > 0 && semuaPeran().indexOf('SUPER_ADMIN') !== -1) {
+          toast('Ada ' + State.pengajuanAkunMenunggu + ' pengajuan aktivasi akun. Buka Pengaturan > Pengguna.', 'info');
+        }
       });
     });
   }
@@ -1313,7 +1533,9 @@
         api('murid.fields', {}).catch(function () { return null; }),
         hasRole('GURU_WALI') ? api('murid.list', { hanyaDampingan: true, status: 'AKTIF' }) : Promise.resolve([]),
         // v1.9.1: murid kelas perwalian untuk form kasus dan rujukan Wali Kelas.
-        hasRole('WALI_KELAS') ? api('murid.list', { hanyaKelas: true, status: 'AKTIF' }).catch(function () { return []; }) : Promise.resolve([])
+        hasRole('WALI_KELAS') ? api('murid.list', { hanyaKelas: true, status: 'AKTIF' }).catch(function () { return []; }) : Promise.resolve([]),
+        // v1.11: Guru BK mencatat komunikasi orang tua untuk murid yang dirujuk kepadanya.
+        hasRole('GURU_BK') ? api('murid.list', { status: 'AKTIF' }).catch(function () { return []; }) : Promise.resolve([])
       ]);
     }).then(function (results) {
       State.master = results[0];
@@ -1321,6 +1543,7 @@
       if (results[1] && results[1].profil) State.profilFields = results[1].profil;
       State.muridDampingan = results[2] || [];
       State.muridKelas = results[3] || [];
+      State.muridKomunikasi = muridUntukKomunikasi(State.muridKelas, results[4] || []);
       rebuildMaps();
       enterApp();
     });
@@ -1331,6 +1554,14 @@
     (State.master ? State.master.pengguna : []).forEach(function (u) { State.userMap[u.email] = u; });
     State.muridDampingan.forEach(function (m) { State.muridMap[m.id] = m; });
     State.muridKelas.forEach(function (m) { State.muridMap[m.id] = m; });
+    State.muridKomunikasi.forEach(function (m) { State.muridMap[m.id] = m; });
+  }
+
+  /** v1.11: murid yang komunikasi orang tuanya boleh dicatat (kelas Wali Kelas + murid rujukan BK). */
+  function muridUntukKomunikasi(kelas, bk) {
+    var map = {};
+    (kelas || []).concat(bk || []).forEach(function (m) { if (m && m.id) map[m.id] = m; });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return a.nama.localeCompare(b.nama); });
   }
 
   function refreshMaster() {
@@ -1488,12 +1719,14 @@
     var label = function (m) { return m.nama + ' (' + (m.rombelNama || '-') + ')'; };
     fillSelect('jurnal-filter-murid', list, 'id', label, { value: '', label: 'Semua murid' });
     fillSelect('koordinasi-form-murid', list, 'id', label, { value: '', label: 'Pilih murid dampingan' });
-    fillSelect('komunikasi-form-murid', list, 'id', label, { value: '', label: 'Pilih murid dampingan' });
+    // v1.11: komunikasi orang tua untuk murid kelas (Wali Kelas) atau murid rujukan (Guru BK).
+    var komunikasi = (State.muridKomunikasi || []).slice();
+    fillSelect('komunikasi-form-murid', komunikasi, 'id', label, { value: '', label: 'Pilih murid' });
     // v1.9.1: kasus dan rujukan BK dicatat Wali Kelas untuk murid kelasnya.
     var kelas = (State.muridKelas || []).slice().sort(function (a, b) { return a.nama.localeCompare(b.nama); });
     fillSelect('rujukan-form-murid', kelas, 'id', label, { value: '', label: 'Pilih murid' });
     fillSelect('kasus-form-murid', kelas, 'id', label, { value: '', label: 'Pilih murid' });
-    if (hasRole('GURU_WALI')) fillSelect('komunikasi-filter-murid', list, 'id', label, { value: '', label: 'Semua murid' });
+    if (hasAnyRole(['WALI_KELAS', 'GURU_BK'])) fillSelect('komunikasi-filter-murid', komunikasi, 'id', label, { value: '', label: 'Semua murid' });
   }
 
   /* -------------------------------------------------------------------
@@ -1713,6 +1946,11 @@
         toggle('dashboard-card-' + slug, has);
         if (has) setText('dashboard-value-' + slug, String(d.kartu[key]));
       });
+      // v1.11: bilah pengajuan aktivasi akun untuk SUPER_ADMIN.
+      var nAkun = hasRole('SUPER_ADMIN') ? Number(d.pengajuanAkunMenunggu) || 0 : 0;
+      State.pengajuanAkunMenunggu = nAkun;
+      setText('dashboard-pengajuan-akun-text', nAkun + ' guru menunggu aktivasi akun. Periksa dan tetapkan perannya.');
+      toggle('dashboard-pengajuan-akun-bar', nAkun > 0, 'flex');
       renderAgenda('dashboard-agenda-terlambat-list', 'dashboard-agenda-terlambat-empty', d.agendaTerlambat || [], true);
       renderAgenda('dashboard-agenda-segera-list', 'dashboard-agenda-segera-empty', d.agendaSegera || [], false);
     }).catch(function () {});
@@ -3618,7 +3856,10 @@
           escapeHtml(formatTanggal(b.tanggal)) + (b.tindakLanjut.length ? ' &#10003;' : '') + '</span>';
       }).join('') || '<span class="text-slate-400">-</span>';
       var persen = m.persen === null ? '-' : m.persen + '%';
+      var dipilih = !!State.tugas.pilihRekap[m.id];
       return '<tr class="hover:bg-slate-50">' +
+        '<td class="px-4 py-3"><input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-brand-600" data-rekap-pilih="' +
+          escapeHtml(m.id) + '" aria-label="Pilih ' + escapeHtml(m.nama) + '"' + (dipilih ? ' checked' : '') + '></td>' +
         '<td class="px-4 py-3 text-sm"><span class="font-medium">' + escapeHtml(m.nama) + '</span>' +
         '<span class="block text-xs text-slate-500">NIS ' + escapeHtml(m.nis || '-') + ' · ' + escapeHtml(m.rombelNama) + '</span></td>' +
         '<td class="px-4 py-3 text-center text-sm">' + m.total + '</td>' +
@@ -3635,6 +3876,7 @@
         escapeHtml(m.id) + '"' + (m.total ? '' : ' disabled') + '>Unduh PDF</button></td></tr>';
     }).join('');
     toggle('tugas-rekap-empty', !list.length);
+    perbaruiPilihRekap();
     var riwayat = State.tugas.riwayat || [];
     byId('tugas-riwayat-table-body').innerHTML = riwayat.map(function (t) {
       return '<tr class="hover:bg-slate-50">' +
@@ -3654,6 +3896,94 @@
       jenis: 'REKAP_TUGAS', muridId: muridId, kategori: getValue('tugas-rekap-kategori'),
       dari: getValue('tugas-rekap-dari'), sampai: getValue('tugas-rekap-sampai')
     }, 'Rekap tugas').catch(function () {});
+  }
+
+  /* --- v1.11: cetak rekap tugas untuk murid terpilih atau semua murid dampingan --- */
+  function idRekapTampil() {
+    return Array.prototype.map.call(document.querySelectorAll('#tugas-rekap-table-body [data-rekap-pilih]'), function (el) {
+      return el.getAttribute('data-rekap-pilih');
+    });
+  }
+
+  function idRekapTerpilih() {
+    var pilih = State.tugas.pilihRekap || {};
+    var ada = {};
+    ((State.tugas.rekap && State.tugas.rekap.murid) || []).forEach(function (m) { ada[m.id] = true; });
+    return Object.keys(pilih).filter(function (id) { return pilih[id] && ada[id]; });
+  }
+
+  function perbaruiPilihRekap() {
+    var terpilih = idRekapTerpilih();
+    var tampil = idRekapTampil();
+    var nTampilDipilih = tampil.filter(function (id) { return State.tugas.pilihRekap[id]; }).length;
+    var semua = byId('tugas-rekap-pilih-semua');
+    if (semua) {
+      semua.checked = tampil.length > 0 && nTampilDipilih === tampil.length;
+      semua.indeterminate = nTampilDipilih > 0 && nTampilDipilih < tampil.length;
+    }
+    var btn = byId('tugas-rekap-cetak-pilih-button');
+    if (btn) {
+      btn.disabled = !terpilih.length;
+      btn.textContent = 'Cetak Terpilih (' + terpilih.length + ')';
+    }
+    var btnSemua = byId('tugas-rekap-cetak-semua-button');
+    if (btnSemua) btnSemua.disabled = !((State.tugas.rekap && State.tugas.rekap.murid) || []).length;
+  }
+
+  function onRekapPilihChange(e) {
+    var el = e.target.closest('[data-rekap-pilih]');
+    if (!el) return;
+    var id = el.getAttribute('data-rekap-pilih');
+    if (el.checked) State.tugas.pilihRekap[id] = true;
+    else delete State.tugas.pilihRekap[id];
+    perbaruiPilihRekap();
+  }
+
+  function onRekapPilihSemua() {
+    var semua = byId('tugas-rekap-pilih-semua');
+    var centang = !!(semua && semua.checked);
+    idRekapTampil().forEach(function (id) {
+      if (centang) State.tugas.pilihRekap[id] = true;
+      else delete State.tugas.pilihRekap[id];
+    });
+    document.querySelectorAll('#tugas-rekap-table-body [data-rekap-pilih]').forEach(function (el) { el.checked = centang; });
+    perbaruiPilihRekap();
+  }
+
+  function payloadCetakRekap() {
+    return {
+      jenis: 'REKAP_TUGAS_KOLEKTIF', kategori: getValue('tugas-rekap-kategori'),
+      dari: getValue('tugas-rekap-dari'), sampai: getValue('tugas-rekap-sampai')
+    };
+  }
+
+  function cetakRekapTerpilih() {
+    var ids = idRekapTerpilih();
+    if (!ids.length) {
+      toast('Centang minimal satu murid.', 'error');
+      return;
+    }
+    if (ids.length === 1) {
+      unduhRekapTugas(ids[0]);
+      return;
+    }
+    var payload = payloadCetakRekap();
+    payload.muridIds = ids;
+    generatePdf(payload, 'Rekap tugas ' + ids.length + ' murid').catch(function () {});
+  }
+
+  function cetakRekapSemua() {
+    var n = ((State.tugas.rekap && State.tugas.rekap.murid) || []).length;
+    if (!n) {
+      toast('Belum ada murid dampingan untuk dicetak.', 'error');
+      return;
+    }
+    confirmDialog('Cetak Semua Murid', 'Cetak rekap tugas ' + n + ' murid dampingan dalam satu PDF? Proses bisa memakan waktu.', 'Cetak').then(function (ya) {
+      if (!ya) return;
+      var payload = payloadCetakRekap();
+      payload.semua = true;
+      generatePdf(payload, 'Rekap tugas semua murid').catch(function () {});
+    });
   }
 
   function bukaTugasTanggal(tanggal) {
@@ -4879,7 +5209,7 @@
     }
     if (walasTab) walasTab.style.display = '';
     var active = document.querySelector('#koordinasi-tabs .tab-button-active');
-    if (active && active.id === 'koordinasi-tab-ortu' && hasAnyRole(['GURU_WALI', 'KEPALA_SEKOLAH'])) {
+    if (active && active.id === 'koordinasi-tab-ortu' && hasAnyRole(['WALI_KELAS', 'GURU_BK', 'KEPALA_SEKOLAH'])) {
       activateTabById('koordinasi-tab-ortu');
     } else {
       activateTabById('koordinasi-tab-walas');
@@ -5057,7 +5387,7 @@
 
   function loadKomunikasi() {
     var pre = Promise.resolve();
-    if (hasRole('KEPALA_SEKOLAH') && !hasRole('GURU_WALI')) {
+    if (hasRole('KEPALA_SEKOLAH')) {
       pre = ensureMuridMap().then(function (map) {
         var sel = byId('komunikasi-filter-murid');
         if (sel && sel.options.length <= 1) {
@@ -5090,9 +5420,11 @@
       var ringkas = String(k.ringkasan || '');
       if (ringkas.length > 120) ringkas = ringkas.slice(0, 117) + '...';
       var milik = k.guruWaliEmail === me;
+      var nama = k.muridNama || muridName(k.muridId);
       return '<tr class="hover:bg-slate-50">' +
         '<td class="whitespace-nowrap px-4 py-3 text-sm">' + escapeHtml(formatTanggal(k.tanggal)) + '</td>' +
-        '<td class="px-4 py-3 text-sm font-medium text-slate-800">' + escapeHtml(muridName(k.muridId)) + '</td>' +
+        '<td class="px-4 py-3 text-sm font-medium text-slate-800">' + escapeHtml(nama) + '</td>' +
+        '<td class="px-4 py-3 text-sm">' + escapeHtml(k.pencatatNama || userName(k.guruWaliEmail)) + '</td>' +
         '<td class="px-4 py-3 text-sm">' + escapeHtml(k.media) + '</td>' +
         '<td class="px-4 py-3 text-sm">' + escapeHtml(k.pihak) + '</td>' +
         '<td class="px-4 py-3 text-sm text-slate-600">' + escapeHtml(ringkas) + '</td>' +
@@ -5133,7 +5465,7 @@
     if (muridSel && !Array.prototype.some.call(muridSel.options, function (o) { return o.value === item.muridId; })) {
       var opt = document.createElement('option');
       opt.value = item.muridId;
-      opt.textContent = muridName(item.muridId);
+      opt.textContent = item.muridNama || muridName(item.muridId);
       muridSel.appendChild(opt);
     }
     setValue('komunikasi-form-murid', item.muridId);
@@ -5956,6 +6288,7 @@
       renderPenggunaTable();
     }).catch(function () {});
     loadPengajuanSandi();
+    loadPengajuanAkun();
   }
 
   function renderPenggunaTable() {
@@ -6627,6 +6960,8 @@
     'jurnal-buka-tugas': bukaTugasDariJurnal,
     'tugas-tindak-lanjut': openTindakLanjutTugas,
     'pengajuan-tolak': tolakPengajuanSandi,
+    'akun-aktifkan': openAktivasiAkun,
+    'akun-tolak': openTolakAkun,
     'ta-edit': openTaForm,
     'rombel-edit': openRombelForm,
     'mapel-edit': openMapelForm,
@@ -6725,6 +7060,13 @@
     });
     on('session-relogin-sandi-form', 'submit', submitReloginSandi);
     on('login-lupa-sandi-button', 'click', openLupaSandi);
+    on('login-daftar-button', 'click', openDaftarAkun);
+    on('daftar-akun-form', 'submit', submitDaftarAkun);
+    on('daftar-akun-show', 'change', aturTampilSandiDaftar);
+    on('aktivasi-akun-form', 'submit', submitAktivasiAkun);
+    on('tolak-akun-form', 'submit', submitTolakAkun);
+    on('pengajuan-akun-refresh-button', 'click', loadPengajuanAkun);
+    on('dashboard-pengajuan-akun-button', 'click', bukaPengajuanAkun);
     on('lupa-sandi-form', 'submit', submitLupaSandi);
     on('pilih-peran-list', 'click', onPilihPeranClick);
     on('pilih-peran-logout-button', 'click', logout);
@@ -6797,6 +7139,10 @@
     on('tugas-cek-save-button', 'click', simpanCentangTugas);
     on('tugas-rekap-tampil-button', 'click', loadTugasRekap);
     on('tugas-rekap-hanya-belum', 'change', renderTugasRekap);
+    on('tugas-rekap-table-body', 'change', onRekapPilihChange);
+    on('tugas-rekap-pilih-semua', 'change', onRekapPilihSemua);
+    on('tugas-rekap-cetak-pilih-button', 'click', cetakRekapTerpilih);
+    on('tugas-rekap-cetak-semua-button', 'click', cetakRekapSemua);
     on('tugas-wk-rombel', 'change', loadTugasTembusan);
     on('tugas-wk-status', 'change', loadTugasTembusan);
     on('tugas-wk-dari', 'change', loadTugasTembusan);
