@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <!--
   =====================================================================
-  SI-WALI — index.html v1.6 (jurnal tugas siswa harian, tembusan dan tindak lanjut
-  Wali Kelas; impor data; pilih murid perwalian; sidebar ringkas)
-  Pasangan: Code.gs v1.6.0 (backend) dan app.js v1.6 (logika frontend)
+  SI-WALI — index.html v1.6.1 (jurnal tugas siswa harian, tembusan dan tindak lanjut
+  Wali Kelas; impor data dengan templat .xlsx; pilih murid perwalian; sidebar ringkas)
+  Pasangan: Code.gs v1.6.0 (backend) dan app.js v1.6.1 (logika frontend)
 
   Konvensi untuk app.js
   - Halaman: <section id="page-NAMA" class="app-page hidden">.
@@ -1183,14 +1183,14 @@
                   </select>
                 </div>
                 <div class="flex items-end">
-                  <button id="impor-template-button" type="button" class="btn-secondary">Unduh Templat</button>
+                  <button id="impor-template-button" type="button" class="btn-secondary">Unduh Templat Excel</button>
                 </div>
               </div>
               <div id="impor-petunjuk" class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700"></div>
               <div>
                 <label for="impor-file" class="form-label">Berkas (.xlsx atau .csv)</label>
                 <input id="impor-file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-input">
-                <p id="impor-file-hint" class="form-hint">Excel atau Google Sheets: simpan sebagai .xlsx, atau File &gt; Download &gt; CSV. Hanya sheet pertama yang dibaca.</p>
+                <p id="impor-file-hint" class="form-hint">Isi templat di Excel atau Google Sheets, lalu simpan sebagai .xlsx (Google Sheets: File &gt; Download &gt; Microsoft Excel). Hanya sheet pertama yang dibaca.</p>
               </div>
               <div id="impor-preview-wrapper" class="hidden">
                 <p id="impor-preview" class="mb-2 text-sm font-medium text-slate-700"></p>
@@ -1400,10 +1400,10 @@
         </button>
       </div>
       <div class="modal-body space-y-4">
-        <p id="murid-import-instruction" class="text-sm text-slate-600">Unggah berkas CSV atau tempel isi CSV. Baris pertama berisi nama kolom sesuai 24 field profil, misalnya nis, nama, jenisKelamin, rombelId. NIS yang sudah ada akan diperbarui.</p>
-        <button id="murid-import-template-button" type="button" class="btn-secondary btn-sm">Unduh Templat CSV</button>
-        <div><label for="murid-import-file" class="form-label">Berkas CSV</label><input id="murid-import-file" type="file" accept=".csv,text/csv" class="form-input"></div>
-        <div><label for="murid-import-textarea" class="form-label">Atau tempel CSV</label><textarea id="murid-import-textarea" rows="8" class="form-input font-mono text-xs"></textarea></div>
+        <p id="murid-import-instruction" class="text-sm text-slate-600">Unggah berkas Excel (.xlsx) atau CSV. Baris pertama berisi nama kolom sesuai 24 field profil, misalnya nis, nama, jenisKelamin, kelas. NIS yang sudah ada akan diperbarui. Untuk impor besar, gunakan Pengaturan &gt; Impor Data.</p>
+        <button id="murid-import-template-button" type="button" class="btn-secondary btn-sm">Unduh Templat Excel</button>
+        <div><label for="murid-import-file" class="form-label">Berkas (.xlsx atau .csv)</label><input id="murid-import-file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-input"></div>
+        <div><label for="murid-import-textarea" class="form-label">Isi berkas (bisa juga ditempel langsung)</label><textarea id="murid-import-textarea" rows="8" class="form-input font-mono text-xs"></textarea></div>
         <p id="murid-import-preview" class="text-xs text-slate-500">0 baris siap diimpor (maksimum 300 per impor).</p>
         <div id="murid-import-result" class="hidden rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"></div>
         <div id="murid-import-error" class="error-box hidden"></div>
@@ -2498,6 +2498,6 @@
   </script>
 
   <!-- Logika aplikasi. Naikkan angka ?v= setiap kali app.js diganti agar browser tidak memakai salinan lama. -->
-  <script src="app.js?v=1.6.0" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
+  <script src="app.js?v=1.6.1" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
 </body>
 </html>
