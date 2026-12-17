@@ -46,6 +46,10 @@
  *        tampil untuk Guru Wali. Cetak rekap tugas untuk satu murid,
  *        murid terpilih, atau semua murid dampingan. Guru mendaftar
  *        sendiri di laman login; akun aktif setelah disetujui admin.
+ *  v1.12: Guru Wali hanya melihat koordinasi dengan Wali Kelas dan Guru
+ *        Mapel. Nama dan gelar satu baris. Nama aplikasi tiga baris.
+ *        Setiap proses memuat menampilkan ilustrasi logo sekolah dan
+ *        pesan ringan agar pengguna sabar menunggu.
  *  Pasangan: index.html (v1.3) dan Code.gs v1.3.0 (backend)
  *
  *  Ringkasan alur
@@ -169,6 +173,7 @@
     muridKelas: [],
     muridKomunikasi: [],
     pengajuanAkunMenunggu: 0,
+    timerPesanSplash: null,
     muridMap: {},
     userMap: {},
     currentPage: '',
@@ -351,10 +356,22 @@
       if (!btn.dataset.originalText) btn.dataset.originalText = btn.textContent;
       btn.disabled = true;
       btn.textContent = busyText || 'Memproses...';
+      // v1.12: tombol yang sedang bekerja juga memunculkan ilustrasi loading.
+      if (btn.dataset.sibuk !== '1') {
+        btn.dataset.sibuk = '1';
+        Loading.busy += 1;
+        Loading.busyText = busyText || 'Memproses...';
+        refreshLoading();
+      }
     } else {
       btn.disabled = false;
       if (btn.dataset.originalText) btn.textContent = btn.dataset.originalText;
       delete btn.dataset.originalText;
+      if (btn.dataset.sibuk === '1') {
+        delete btn.dataset.sibuk;
+        Loading.busy = Math.max(0, Loading.busy - 1);
+        refreshLoading();
+      }
     }
   }
 
@@ -456,16 +473,167 @@
     if (!anyOpen) document.body.classList.remove('overflow-hidden');
   }
 
-  var loadingCount = 0;
+  /* -------------------------------------------------------------------
+   * v1.12: ILUSTRASI LOADING
+   * Satu tampilan untuk memuat data, menyimpan, menyusun PDF, dan login.
+   * Muncul setelah jeda singkat agar proses cepat tidak berkedip.
+   * Pesan ringan bergilir: waktu tunggu yang "terisi" terasa lebih
+   * singkat (Maister, 1985).
+   * ----------------------------------------------------------------- */
+
+  var PESAN_SABAR = [
+    'Sabar ya, server sekolah sedang menyeduh teh.',
+    'Data sedang berbaris rapi, seperti upacara hari Senin.',
+    'Sebentar, kami mengerjakan ini tanpa menyontek.',
+    'Sabar itu sebagian dari iman. Datanya hampir sampai.',
+    'Server sedang membuka buku absen satu per satu.',
+    'Tarik napas dulu. Data Anda sedang dalam perjalanan.',
+    'Pena Guru Wali sedang diisi tinta. Mohon tunggu.',
+    'Hampir selesai. Lebih cepat dari antre kantin, kok.',
+    'Tidak ada PR untuk Anda kali ini. Cukup menunggu.',
+    'Kertasnya sedang dirapikan, jangan sampai ada yang terlipat.'
+  ];
+  var JEDA_LOADING_MS = 250;
+  var GILIR_PESAN_MS = 3500;
+  var TOMBOL_SEMBUNYI_MS = 20000;
+
+  var Loading = {
+    global: 0, globalText: '', busy: 0, busyText: '', pdf: false, pdfText: '', login: false, loginText: '',
+    tampil: false, disembunyikan: false, timerTampil: null, timerPesan: null, timerSembunyi: null, indeks: -1
+  };
+
+  function pesanSabarBerikut() {
+    Loading.indeks = Loading.indeks < 0
+      ? Math.floor(Math.random() * PESAN_SABAR.length)
+      : (Loading.indeks + 1) % PESAN_SABAR.length;
+    return PESAN_SABAR[Loading.indeks];
+  }
+
+  function gantiPesan(id) {
+    var el = byId(id);
+    if (!el) return;
+    el.textContent = pesanSabarBerikut();
+    // Memicu ulang animasi muncul.
+    el.classList.remove('loading-pesan');
+    void el.offsetWidth;
+    el.classList.add('loading-pesan');
+  }
+
+  function teksLoading() {
+    if (Loading.pdf) return Loading.pdfText || 'Menyusun dokumen PDF...';
+    if (Loading.login) return Loading.loginText || 'Memverifikasi akun...';
+    if (Loading.global > 0) return Loading.globalText || 'Memuat...';
+    return Loading.busyText || 'Memproses...';
+  }
+
+  function tampilkanLoading() {
+    Loading.timerTampil = null;
+    if (Loading.disembunyikan) return;
+    Loading.tampil = true;
+    setText('loading-text', teksLoading());
+    gantiPesan('loading-pesan');
+    hide('loading-sembunyikan-button');
+    show('loading-overlay', 'flex');
+    clearInterval(Loading.timerPesan);
+    Loading.timerPesan = setInterval(function () { gantiPesan('loading-pesan'); }, GILIR_PESAN_MS);
+    clearTimeout(Loading.timerSembunyi);
+    Loading.timerSembunyi = setTimeout(function () { show('loading-sembunyikan-button'); }, TOMBOL_SEMBUNYI_MS);
+  }
+
+  function tutupLoading() {
+    clearTimeout(Loading.timerTampil);
+    clearInterval(Loading.timerPesan);
+    clearTimeout(Loading.timerSembunyi);
+    Loading.timerTampil = null;
+    Loading.timerPesan = null;
+    Loading.timerSembunyi = null;
+    Loading.tampil = false;
+    hide('loading-overlay', 'flex');
+  }
+
+  function refreshLoading() {
+    var aktif = Loading.pdf || Loading.login || Loading.global > 0 || Loading.busy > 0;
+    if (!aktif) {
+      Loading.disembunyikan = false;
+      tutupLoading();
+      return;
+    }
+    if (Loading.tampil) {
+      setText('loading-text', teksLoading());
+      return;
+    }
+    if (Loading.timerTampil || Loading.disembunyikan) return;
+    Loading.timerTampil = setTimeout(tampilkanLoading, Loading.pdf ? 0 : JEDA_LOADING_MS);
+  }
+
+  /** Pengguna menutup ilustrasi bila proses terasa terlalu lama. Proses tetap berjalan. */
+  function sembunyikanLoading() {
+    Loading.disembunyikan = true;
+    tutupLoading();
+  }
+
   function globalLoading(active, text) {
-    loadingCount = Math.max(0, loadingCount + (active ? 1 : -1));
-    if (text) setText('global-loading-text', text);
-    toggle('global-loading-indicator', loadingCount > 0, 'flex');
+    Loading.global = Math.max(0, Loading.global + (active ? 1 : -1));
+    if (active && text) Loading.globalText = text;
+    refreshLoading();
   }
 
   function pdfOverlay(active, text) {
-    if (text) setText('pdf-progress-text', text);
-    toggle('pdf-progress-overlay', active, 'flex');
+    Loading.pdf = !!active;
+    if (text) Loading.pdfText = text;
+    refreshLoading();
+  }
+
+  /** Indikator di kartu login ditambah ilustrasi loading. */
+  function loginLoading(active, text) {
+    toggle('login-loading', active, 'flex');
+    Loading.login = !!active;
+    if (text) Loading.loginText = text;
+    refreshLoading();
+  }
+
+  function mulaiPesanSplash() {
+    gantiPesan('splash-pesan-sabar');
+    clearInterval(State.timerPesanSplash);
+    State.timerPesanSplash = setInterval(function () { gantiPesan('splash-pesan-sabar'); }, GILIR_PESAN_MS);
+  }
+
+  /* -------------------------------------------------------------------
+   * v1.12: TEKS SATU BARIS
+   * Nama, gelar, dan nama aplikasi diperkecil sampai muat satu baris.
+   * ----------------------------------------------------------------- */
+
+  function fitSatuBaris(el) {
+    if (!el) return;
+    el.style.fontSize = '';
+    el.title = el.textContent || '';
+    if (!el.clientWidth) return; // elemen tersembunyi, diukur ulang saat tampil
+    var min = parseFloat(el.getAttribute('data-fit-min') || '9');
+    var ukuran = parseFloat(window.getComputedStyle(el).fontSize) || 14;
+    var batas = 40;
+    while (el.scrollWidth > el.clientWidth && ukuran > min && batas > 0) {
+      ukuran = Math.max(min, ukuran - 0.5);
+      el.style.fontSize = ukuran + 'px';
+      batas -= 1;
+    }
+  }
+
+  function fitSemua() {
+    document.querySelectorAll('.fit-satu-baris').forEach(fitSatuBaris);
+  }
+
+  var timerFit = null;
+  function fitSemuaNanti() {
+    clearTimeout(timerFit);
+    timerFit = setTimeout(fitSemua, 120);
+  }
+
+  /** v1.12: "SI-WALI (Sistem Informasi Guru Wali)" menjadi dua baris. */
+  function pecahNamaAplikasi(nama) {
+    var teks = String(nama || '').trim() || 'SI-WALI';
+    var cocok = /^(.*?)\s*\((.+)\)\s*$/.exec(teks);
+    if (cocok) return { singkat: cocok[1], panjang: cocok[2] };
+    return { singkat: teks, panjang: 'Sistem Informasi Guru Wali' };
   }
 
   /* -------------------------------------------------------------------
@@ -501,12 +669,18 @@
     if (!b) return;
     var namaSekolah = b.NAMA_SEKOLAH || 'Nama Sekolah';
     var namaAplikasi = b.NAMA_APLIKASI || 'SI-WALI';
-    ['splash-nama-sekolah', 'login-nama-sekolah', 'sidebar-nama-sekolah', 'navbar-nama-sekolah', 'mobile-drawer-nama-sekolah']
-      .forEach(function (id) { var el = byId(id); if (el) el.textContent = namaSekolah; });
-    ['splash-nama-aplikasi', 'login-nama-aplikasi', 'sidebar-nama-aplikasi', 'navbar-nama-aplikasi', 'mobile-drawer-nama-aplikasi']
-      .forEach(function (id) { var el = byId(id); if (el) el.textContent = namaAplikasi; });
+    var nama = pecahNamaAplikasi(namaAplikasi);
+    // v1.12: tiga baris: nama singkat, kepanjangan, nama sekolah.
+    ['splash', 'login', 'sidebar', 'navbar', 'mobile-drawer'].forEach(function (a) {
+      var el = byId(a + '-nama-sekolah');
+      if (el) el.textContent = namaSekolah;
+      el = byId(a + '-nama-aplikasi');
+      if (el) el.textContent = nama.singkat;
+      el = byId(a + '-nama-panjang');
+      if (el) el.textContent = nama.panjang;
+    });
     var logo = b.LOGO_BASE64 && String(b.LOGO_BASE64).indexOf('data:image/') === 0 ? b.LOGO_BASE64 : '';
-    ['splash-logo', 'login-logo', 'sidebar-logo', 'navbar-logo', 'mobile-drawer-logo'].forEach(function (id) {
+    ['splash-logo', 'login-logo', 'sidebar-logo', 'navbar-logo', 'mobile-drawer-logo', 'loading-logo'].forEach(function (id) {
       var img = document.getElementById(id);
       var ph = document.getElementById(id + '-placeholder');
       if (!img) return;
@@ -522,7 +696,8 @@
     });
     var fav = byId('app-favicon');
     if (fav && logo) fav.href = logo;
-    document.title = namaAplikasi + ' · ' + namaSekolah;
+    document.title = nama.singkat + ' · ' + namaSekolah;
+    fitSemuaNanti();
     if (b.ALLOWED_DOMAIN) {
       var emailInput = byId('login-sandi-email');
       if (emailInput) emailInput.placeholder = 'nama@guru.sma.' + b.ALLOWED_DOMAIN;
@@ -553,6 +728,8 @@
     el.style.transition = 'opacity .35s';
     el.style.opacity = '0';
     setTimeout(function () { hide(el); el.style.opacity = '1'; }, 360);
+    clearInterval(State.timerPesanSplash);
+    State.timerPesanSplash = null;
   }
 
   /* -------------------------------------------------------------------
@@ -770,9 +947,9 @@
       setBusy('login-sandi-submit-button', false);
       if (pwEl) pwEl.value = '';
       setToken(data.token, 'SANDI');
-      show('login-loading', 'flex');
+      loginLoading(true);
       return startSession().catch(function (err) {
-        hide('login-loading', 'flex');
+        loginLoading(false);
         handleLoginFailure(err);
       });
     }, function (err) {
@@ -1057,7 +1234,7 @@
     hideSplash();
     hide('app-shell');
     show('login-screen', 'flex');
-    hide('login-loading', 'flex');
+    loginLoading(false);
     openModal('modal-pilih-peran');
     return new Promise(function (resolve) { State.peranResolver = resolve; });
   }
@@ -1071,7 +1248,7 @@
     var modal = byId('modal-pilih-peran');
     if (modal) modal.setAttribute('data-locked', 'false');
     closeModal('modal-pilih-peran');
-    show('login-loading', 'flex');
+    loginLoading(true);
     var r = State.peranResolver;
     State.peranResolver = null;
     if (r) r(peran);
@@ -1367,7 +1544,7 @@
   function showLoginScreen() {
     hide('app-shell');
     show('login-screen', 'flex');
-    hide('login-loading', 'flex');
+    loginLoading(false);
     var url = getWebAppUrl();
     var settings = byId('login-settings');
     if (settings) settings.style.display = connectionSettingsAllowed() ? '' : 'none';
@@ -1453,6 +1630,7 @@
     var bar = byId('splash-progress-bar');
     if (bar) bar.classList.remove('bg-red-300');
     show('splash-screen');
+    mulaiPesanSplash();
 
     State.webAppUrl = resolveWebAppUrl();
     var cached = readCachedBranding();
@@ -1510,9 +1688,9 @@
           hideSplash();
           hide('app-shell');
           show('login-screen', 'flex');
-          hide('login-loading', 'flex');
+          loginLoading(false);
           return openGantiSandi(true);
-        }).then(function () { show('login-loading', 'flex'); });
+        }).then(function () { loginLoading(true); });
       }
       return langkah.then(pastikanPeran).then(loadSessionData).then(function () {
         if (State.pengajuanSandiMenunggu > 0 && semuaPeran().indexOf('SUPER_ADMIN') !== -1) {
@@ -1599,7 +1777,7 @@
   function enterApp() {
     hideSplash();
     hide('login-screen', 'flex');
-    hide('login-loading', 'flex');
+    loginLoading(false);
     show('app-shell');
     applyRoleVisibility();
     renderUserChrome();
@@ -1616,6 +1794,46 @@
       var roles = el.getAttribute('data-role').split(',').map(function (s) { return s.trim(); });
       el.style.display = hasAnyRole(roles) ? '' : 'none';
     });
+    terapkanLabelPeran();
+  }
+
+  /**
+   * v1.12: label menu Koordinasi mengikuti peran aktif.
+   * Guru Wali hanya berkoordinasi dengan Wali Kelas dan Guru Mapel (keputusan pengguna).
+   * Komunikasi orang tua hanya untuk Wali Kelas, Guru BK, dan Kepala Sekolah.
+   */
+  function labelKoordinasi() {
+    if (hasRole('WALI_KELAS')) return { judul: 'Koordinasi', sub: 'Koordinasi dengan Guru Wali dan komunikasi orang tua murid kelas Anda.' };
+    if (hasRole('GURU_BK')) return { judul: 'Komunikasi Orang Tua', sub: 'Komunikasi orang tua murid yang dirujuk kepada Anda.' };
+    if (hasRole('KEPALA_SEKOLAH')) return { judul: 'Komunikasi Orang Tua', sub: 'Catatan komunikasi orang tua dari Wali Kelas dan Guru BK.' };
+    if (hasRole('GURU_MAPEL')) return { judul: 'Koordinasi', sub: 'Permintaan koordinasi dari Guru Wali.' };
+    return { judul: 'Koordinasi Walas/Mapel', sub: 'Koordinasi dengan Wali Kelas dan Guru Mapel.' };
+  }
+
+  function judulHalaman(page) {
+    if (page === 'koordinasi') return labelKoordinasi().judul;
+    return PAGE_TITLES[page] || '';
+  }
+
+  function subjudulHalaman(page) {
+    if (page === 'koordinasi') return labelKoordinasi().sub;
+    return PAGE_SUBTITLES[page] || '';
+  }
+
+  function bolehLihatOrtu() {
+    return hasAnyRole(['WALI_KELAS', 'GURU_BK', 'KEPALA_SEKOLAH']);
+  }
+
+  function terapkanLabelPeran() {
+    var label = labelKoordinasi().judul;
+    var navSpan = document.querySelector('#nav-koordinasi span');
+    if (navSpan) navSpan.textContent = label;
+    var navMobile = byId('mobile-nav-koordinasi');
+    if (navMobile) navMobile.textContent = label;
+    var tabMurid = byId('murid-detail-tab-komunikasi');
+    if (tabMurid) tabMurid.textContent = bolehLihatOrtu() ? 'Koordinasi/Ortu' : 'Koordinasi';
+    var kosong = byId('murid-detail-komunikasi-empty');
+    if (kosong) kosong.textContent = bolehLihatOrtu() ? 'Belum ada koordinasi atau komunikasi orang tua.' : 'Belum ada koordinasi.';
   }
 
   function canOpenPage(page) {
@@ -1634,6 +1852,7 @@
     setText('sidebar-user-roles', roleLabel(u.roles));
     setText('mobile-drawer-user-nama', u.nama);
     setText('mobile-drawer-user-roles', roleLabel(u.roles));
+    fitSemuaNanti();
     var foto = byId('sidebar-user-foto');
     var initial = byId('sidebar-user-initial');
     if (u.foto && foto) {
@@ -1741,9 +1960,9 @@
     document.querySelectorAll('[data-nav-page]').forEach(function (btn) {
       btn.classList.toggle('nav-link-active', btn.getAttribute('data-nav-page') === page);
     });
-    setText('page-title', PAGE_TITLES[page]);
+    setText('page-title', judulHalaman(page));
     var sub = byId('page-subtitle');
-    if (sub) sub.textContent = PAGE_SUBTITLES[page] || '';
+    if (sub) sub.textContent = subjudulHalaman(page);
     if (location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
     closeDrawer();
     window.scrollTo(0, 0);
@@ -1829,7 +2048,8 @@
 
   /** Membuat PDF berkop di server, menyimpannya ke arsip, lalu mengunduhnya. */
   function generatePdf(payload, label) {
-    pdfOverlay(true, 'Menyusun ' + (label || 'dokumen') + '...');
+    var teks = label || 'dokumen';
+    pdfOverlay(true, 'Menyusun ' + teks.charAt(0).toLowerCase() + teks.slice(1) + '...');
     return api('dokumen.generate', payload).then(function (doc) {
       pdfOverlay(false);
       downloadBase64(doc.namaFile, doc.mimeType, doc.base64);
@@ -5201,6 +5421,9 @@
   }
 
   function loadKoordinasiPage() {
+    // v1.12: Guru Wali dan Guru Mapel hanya punya satu tab, jadi baris tab disembunyikan.
+    var tabs = byId('koordinasi-tabs');
+    if (tabs) tabs.style.display = (canUseKoordinasiWalas() && bolehLihatOrtu()) ? '' : 'none';
     var walasTab = byId('koordinasi-tab-walas');
     if (!canUseKoordinasiWalas()) {
       if (walasTab) walasTab.style.display = 'none';
@@ -7321,6 +7544,8 @@
     // Tanda untuk penjaga di index.html bahwa app.js sudah berjalan.
     window.SIWALI_APP_READY = true;
     bindEvents();
+    on('loading-sembunyikan-button', 'click', sembunyikanLoading);
+    window.addEventListener('resize', fitSemuaNanti);
     boot();
   }
 
