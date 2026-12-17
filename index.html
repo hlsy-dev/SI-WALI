@@ -63,6 +63,12 @@
       .table-head { @apply bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
       .table-cell { @apply px-4 py-3 text-sm text-slate-700 align-top; }
       .badge { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium; }
+      /* v1.12: animasi ilustrasi loading */
+      @keyframes siwali-putar { to { transform: rotate(360deg); } }
+      @keyframes siwali-muncul { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+      .loading-cincin { animation: siwali-putar 1.1s linear infinite; }
+      .loading-pesan { animation: siwali-muncul .4s ease-out; }
+      .fit-satu-baris { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .modal { @apply fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 sm:p-8; }
       .modal-panel { @apply relative w-full rounded-2xl bg-white shadow-xl; }
       .modal-header { @apply flex items-center justify-between border-b border-slate-200 px-6 py-4; }
@@ -94,12 +100,15 @@
         <path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/>
       </svg>
     </div>
-    <h1 id="splash-nama-sekolah" class="text-xl font-bold uppercase tracking-wide sm:text-2xl">Nama Sekolah</h1>
-    <p id="splash-nama-aplikasi" class="mt-1 text-sm text-brand-100 sm:text-base">SI-WALI (Sistem Informasi Guru Wali)</p>
+    <!-- v1.12: nama aplikasi tiga baris -->
+    <h1 id="splash-nama-aplikasi" class="text-2xl font-bold tracking-wide sm:text-3xl">SI-WALI</h1>
+    <p id="splash-nama-panjang" class="mt-1 text-sm text-brand-100 sm:text-base">Sistem Informasi Guru Wali</p>
+    <p id="splash-nama-sekolah" class="mt-1 text-sm font-semibold uppercase tracking-wide sm:text-base">Nama Sekolah</p>
     <div id="splash-progress-track" class="mt-8 h-1.5 w-56 overflow-hidden rounded-full bg-white/20">
       <div id="splash-progress-bar" class="h-full w-1/4 rounded-full bg-white transition-all duration-500"></div>
     </div>
     <p id="splash-status-text" class="mt-4 text-sm text-brand-100">Memuat data portofolio Guru Wali...</p>
+    <p id="splash-pesan-sabar" class="loading-pesan mt-2 max-w-xs text-xs italic text-brand-200">Sabar ya, server sekolah sedang menyeduh teh.</p>
     <button id="splash-retry-button" type="button" class="btn mt-6 hidden bg-white text-brand-700 hover:bg-brand-50">Coba Lagi</button>
     <button id="splash-open-settings-button" type="button" class="mt-3 hidden text-xs text-brand-100 underline">Ubah Web App URL</button>
   </div>
@@ -116,8 +125,10 @@
             <path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/>
           </svg>
         </div>
-        <h1 id="login-nama-sekolah" class="text-lg font-bold uppercase text-slate-800">Nama Sekolah</h1>
-        <p id="login-nama-aplikasi" class="text-sm text-slate-500">SI-WALI (Sistem Informasi Guru Wali)</p>
+        <!-- v1.12: nama aplikasi tiga baris -->
+        <h1 id="login-nama-aplikasi" class="text-2xl font-bold text-brand-700">SI-WALI</h1>
+        <p id="login-nama-panjang" class="text-sm text-slate-600">Sistem Informasi Guru Wali</p>
+        <p id="login-nama-sekolah" class="mt-0.5 text-sm font-semibold uppercase text-slate-800">Nama Sekolah</p>
       </div>
 
       <div id="login-body" class="mt-8">
@@ -161,7 +172,7 @@
         </div>
       </div>
     </div>
-    <p id="login-footer" class="absolute bottom-4 left-0 right-0 text-center text-xs text-slate-400">SI-WALI · Data dilindungi sesuai UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi</p>
+    <p id="login-footer" class="absolute bottom-4 left-0 right-0 text-center text-xs text-slate-400">SI-WALI · Data dilindungi sesuai UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi · <span id="login-versi">v1.12.0</span></p>
   </div>
 
   <!-- =================================================================
@@ -176,9 +187,11 @@
           <img id="sidebar-logo" src="" alt="Logo Sekolah" class="hidden h-10 w-10 object-contain">
           <svg id="sidebar-logo-placeholder" class="h-7 w-7 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/></svg>
         </div>
-        <div id="sidebar-branding-text" class="min-w-0">
-          <p id="sidebar-nama-aplikasi" class="break-words text-xs font-bold leading-snug text-brand-700">SI-WALI</p>
-          <p id="sidebar-nama-sekolah" class="mt-0.5 break-words text-[11px] leading-snug text-slate-500">Nama Sekolah</p>
+        <!-- v1.12: nama aplikasi tiga baris, tiap baris satu baris penuh -->
+        <div id="sidebar-branding-text" class="min-w-0 flex-1">
+          <p id="sidebar-nama-aplikasi" class="fit-satu-baris text-base font-bold leading-tight text-brand-700" data-fit-min="11">SI-WALI</p>
+          <p id="sidebar-nama-panjang" class="fit-satu-baris text-xs leading-snug text-slate-600" data-fit-min="9">Sistem Informasi Guru Wali</p>
+          <p id="sidebar-nama-sekolah" class="fit-satu-baris text-[11px] font-semibold uppercase leading-snug text-slate-500" data-fit-min="8">Nama Sekolah</p>
         </div>
       </div>
       <div id="sidebar-tahun-ajaran" class="mx-5 mt-4 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
@@ -243,15 +256,18 @@
         <div id="sidebar-user-info" class="flex items-center gap-2">
           <img id="sidebar-user-foto" src="" alt="Foto Pengguna" class="hidden h-9 w-9 flex-none rounded-full object-cover">
           <div id="sidebar-user-initial" class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700">?</div>
+          <!-- v1.12: nama dan gelar satu baris; ikon pindah ke baris peran agar nama mendapat ruang penuh -->
           <div id="sidebar-user-text" class="min-w-0 flex-1">
-            <p id="sidebar-user-nama" class="break-words text-sm font-medium leading-tight text-slate-800">Nama Pengguna</p>
-            <button id="sidebar-peran-button" type="button" class="flex max-w-full items-center gap-1 rounded text-left text-xs text-slate-500 disabled:cursor-default" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebar-peran-menu" disabled>
-              <span id="sidebar-user-roles" class="truncate">Role</span>
-              <span id="sidebar-peran-icon" class="hidden flex-none rounded bg-brand-50 p-0.5 text-brand-600" title="Pindah peran"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg></span>
-            </button>
+            <p id="sidebar-user-nama" class="fit-satu-baris text-sm font-medium leading-tight text-slate-800" data-fit-min="9">Nama Pengguna</p>
+            <div id="sidebar-user-row" class="mt-0.5 flex items-center gap-1">
+              <button id="sidebar-peran-button" type="button" class="flex min-w-0 max-w-full flex-1 items-center gap-1 rounded text-left text-xs text-slate-500 disabled:cursor-default" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebar-peran-menu" disabled>
+                <span id="sidebar-user-roles" class="truncate">Role</span>
+                <span id="sidebar-peran-icon" class="hidden flex-none rounded bg-brand-50 p-0.5 text-brand-600" title="Pindah peran"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg></span>
+              </button>
+              <button id="sidebar-ganti-sandi-button" type="button" class="flex-none rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-brand-700" title="Ganti Sandi" aria-label="Ganti Sandi"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M18 5l2 2"/></svg></button>
+              <button id="sidebar-logout-button" type="button" class="flex-none rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-red-600" title="Keluar" aria-label="Keluar"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg></button>
+            </div>
           </div>
-          <button id="sidebar-ganti-sandi-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-brand-700" title="Ganti Sandi" aria-label="Ganti Sandi"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M18 5l2 2"/></svg></button>
-          <button id="sidebar-logout-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-red-600" title="Keluar" aria-label="Keluar"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg></button>
         </div>
       </div>
     </aside>
@@ -266,8 +282,9 @@
         <svg id="navbar-logo-placeholder" class="h-5 w-5 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/></svg>
       </div>
       <div id="navbar-branding-text" class="min-w-0 flex-1">
-        <p id="navbar-nama-aplikasi" class="truncate text-sm font-bold text-brand-700">SI-WALI</p>
-        <p id="navbar-nama-sekolah" class="truncate text-xs text-slate-500">Nama Sekolah</p>
+        <p id="navbar-nama-aplikasi" class="truncate text-sm font-bold leading-tight text-brand-700">SI-WALI</p>
+        <p id="navbar-nama-panjang" class="truncate text-[11px] leading-tight text-slate-600">Sistem Informasi Guru Wali</p>
+        <p id="navbar-nama-sekolah" class="truncate text-[11px] font-semibold uppercase leading-tight text-slate-500">Nama Sekolah</p>
       </div>
     </header>
 
@@ -279,8 +296,9 @@
           <div id="mobile-drawer-branding" class="flex min-w-0 items-center gap-3">
             <img id="mobile-drawer-logo" src="" alt="Logo Sekolah" class="hidden h-9 w-9 object-contain">
             <div id="mobile-drawer-branding-text" class="min-w-0">
-              <p id="mobile-drawer-nama-aplikasi" class="break-words text-xs font-bold leading-snug text-brand-700">SI-WALI</p>
-              <p id="mobile-drawer-nama-sekolah" class="mt-0.5 break-words text-[11px] leading-snug text-slate-500">Nama Sekolah</p>
+              <p id="mobile-drawer-nama-aplikasi" class="fit-satu-baris text-sm font-bold leading-tight text-brand-700" data-fit-min="11">SI-WALI</p>
+              <p id="mobile-drawer-nama-panjang" class="fit-satu-baris text-[11px] leading-snug text-slate-600" data-fit-min="9">Sistem Informasi Guru Wali</p>
+              <p id="mobile-drawer-nama-sekolah" class="fit-satu-baris text-[11px] font-semibold uppercase leading-snug text-slate-500" data-fit-min="8">Nama Sekolah</p>
             </div>
           </div>
           <button id="mobile-drawer-close-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup menu">
@@ -309,14 +327,16 @@
           </div>
           <div id="mobile-drawer-user-info" class="flex items-center gap-2">
             <div id="mobile-drawer-user-text" class="min-w-0 flex-1">
-              <p id="mobile-drawer-user-nama" class="break-words text-sm font-medium leading-tight">Nama Pengguna</p>
-              <button id="mobile-peran-button" type="button" class="flex max-w-full items-center gap-1 rounded text-left text-xs text-slate-500 disabled:cursor-default" aria-haspopup="menu" aria-expanded="false" aria-controls="mobile-peran-menu" disabled>
-                <span id="mobile-drawer-user-roles" class="truncate">Role</span>
-                <span id="mobile-peran-icon" class="hidden flex-none rounded bg-brand-50 p-0.5 text-brand-600" title="Pindah peran"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg></span>
-              </button>
+              <p id="mobile-drawer-user-nama" class="fit-satu-baris text-sm font-medium leading-tight" data-fit-min="9">Nama Pengguna</p>
+              <div id="mobile-drawer-user-row" class="mt-0.5 flex items-center gap-1">
+                <button id="mobile-peran-button" type="button" class="flex min-w-0 max-w-full flex-1 items-center gap-1 rounded text-left text-xs text-slate-500 disabled:cursor-default" aria-haspopup="menu" aria-expanded="false" aria-controls="mobile-peran-menu" disabled>
+                  <span id="mobile-drawer-user-roles" class="truncate">Role</span>
+                  <span id="mobile-peran-icon" class="hidden flex-none rounded bg-brand-50 p-0.5 text-brand-600" title="Pindah peran"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg></span>
+                </button>
+                <button id="mobile-ganti-sandi-button" type="button" class="flex-none rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-brand-700" title="Ganti Sandi" aria-label="Ganti Sandi"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M18 5l2 2"/></svg></button>
+                <button id="mobile-logout-button" type="button" class="flex-none rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-red-600" title="Keluar" aria-label="Keluar"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg></button>
+              </div>
             </div>
-            <button id="mobile-ganti-sandi-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-brand-700" title="Ganti Sandi" aria-label="Ganti Sandi"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M18 5l2 2"/></svg></button>
-            <button id="mobile-logout-button" type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-red-600" title="Keluar" aria-label="Keluar"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg></button>
           </div>
         </div>
       </div>
@@ -329,10 +349,6 @@
           <div id="page-header-text">
             <h2 id="page-title" class="text-xl font-bold text-slate-800">Dashboard</h2>
             <p id="page-subtitle" class="text-sm text-slate-500"></p>
-          </div>
-          <div id="global-loading-indicator" class="hidden items-center gap-2 text-sm text-slate-500">
-            <svg class="h-4 w-4 animate-spin text-brand-600" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
-            <span id="global-loading-text">Memuat...</span>
           </div>
         </div>
       </div>
@@ -2307,7 +2323,7 @@
         <div class="modal-body space-y-4">
           <input id="agenda-form-id" type="hidden">
           <div class="grid gap-4 md:grid-cols-3">
-            <div class="md:col-span-2"><label for="agenda-form-judul" class="form-label">Judul Agenda <span class="text-red-600">*</span></label><input id="agenda-form-judul" type="text" maxlength="200" class="form-input" placeholder="Contoh: Telepon orang tua Ani" required></div>
+            <div class="md:col-span-2"><label for="agenda-form-judul" class="form-label">Judul Agenda <span class="text-red-600">*</span></label><input id="agenda-form-judul" type="text" maxlength="200" class="form-input" placeholder="Contoh: Cek susulan tugas Ani" required></div>
             <div><label for="agenda-form-jatuh-tempo" class="form-label">Jatuh Tempo <span class="text-red-600">*</span></label><input id="agenda-form-jatuh-tempo" type="date" class="form-input" required></div>
           </div>
           <div class="grid gap-4 md:grid-cols-2">
@@ -2816,11 +2832,22 @@
     </div>
   </div>
 
-  <!-- Indikator proses PDF -->
-  <div id="pdf-progress-overlay" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-900/40">
-    <div id="pdf-progress-card" class="card flex items-center gap-3 px-6 py-4">
-      <svg class="h-5 w-5 animate-spin text-brand-600" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
-      <span id="pdf-progress-text" class="text-sm">Menyusun dokumen PDF...</span>
+  <!-- v1.12: ilustrasi loading bersama (memuat data, menyimpan, menyusun PDF, login) -->
+  <div id="loading-overlay" class="fixed inset-0 z-[65] hidden items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[2px]" role="status" aria-live="polite" aria-busy="true">
+    <div id="loading-card" class="card flex w-full max-w-xs flex-col items-center px-6 py-6 text-center">
+      <div id="loading-ilustrasi" class="relative mb-4 flex h-24 w-24 items-center justify-center">
+        <svg id="loading-cincin" class="loading-cincin absolute inset-0 h-24 w-24" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+          <circle cx="48" cy="48" r="44" stroke="#d9eaff" stroke-width="5"/>
+          <path d="M48 4a44 44 0 0 1 44 44" stroke="#1d5ef1" stroke-width="5" stroke-linecap="round"/>
+        </svg>
+        <div id="loading-logo-wrapper" class="flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-full bg-white shadow-md animate-softpulse">
+          <img id="loading-logo" src="" alt="Logo Sekolah" class="hidden h-14 w-14 object-contain">
+          <svg id="loading-logo-placeholder" class="h-9 w-9 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/></svg>
+        </div>
+      </div>
+      <p id="loading-text" class="text-sm font-semibold text-slate-800">Memuat...</p>
+      <p id="loading-pesan" class="loading-pesan mt-1 min-h-[2.5rem] text-xs italic text-slate-500">Sabar ya, server sekolah sedang menyeduh teh.</p>
+      <button id="loading-sembunyikan-button" type="button" class="mt-3 hidden text-xs font-medium text-brand-700 hover:underline">Sembunyikan</button>
     </div>
   </div>
 
@@ -2843,12 +2870,21 @@
       var namaSekolah = raw.NAMA_SEKOLAH || '';
       var namaAplikasi = raw.NAMA_APLIKASI || '';
       var logo = raw.LOGO_BASE64 || '';
-      ['splash-nama-sekolah', 'login-nama-sekolah', 'sidebar-nama-sekolah', 'navbar-nama-sekolah', 'mobile-drawer-nama-sekolah']
-        .forEach(function (id) { var el = document.getElementById(id); if (el && namaSekolah) el.textContent = namaSekolah; });
-      ['splash-nama-aplikasi', 'login-nama-aplikasi', 'sidebar-nama-aplikasi', 'navbar-nama-aplikasi', 'mobile-drawer-nama-aplikasi']
-        .forEach(function (id) { var el = document.getElementById(id); if (el && namaAplikasi) el.textContent = namaAplikasi; });
+      // v1.12: "SI-WALI (Sistem Informasi Guru Wali)" dipecah menjadi dua baris.
+      var cocok = /^(.*?)\s*\((.+)\)\s*$/.exec(namaAplikasi);
+      var namaSingkat = cocok ? cocok[1] : namaAplikasi;
+      var namaPanjang = cocok ? cocok[2] : '';
+      var awalan = ['splash', 'login', 'sidebar', 'navbar', 'mobile-drawer'];
+      awalan.forEach(function (a) {
+        var el = document.getElementById(a + '-nama-sekolah');
+        if (el && namaSekolah) el.textContent = namaSekolah;
+        el = document.getElementById(a + '-nama-aplikasi');
+        if (el && namaSingkat) el.textContent = namaSingkat;
+        el = document.getElementById(a + '-nama-panjang');
+        if (el && namaPanjang) el.textContent = namaPanjang;
+      });
       if (logo && logo.indexOf('data:image/') === 0) {
-        ['splash-logo', 'login-logo', 'sidebar-logo', 'navbar-logo', 'mobile-drawer-logo'].forEach(function (id) {
+        ['splash-logo', 'login-logo', 'sidebar-logo', 'navbar-logo', 'mobile-drawer-logo', 'loading-logo'].forEach(function (id) {
           var img = document.getElementById(id);
           if (img) { img.src = logo; img.classList.remove('hidden'); }
           var ph = document.getElementById(id + '-placeholder');
@@ -2898,6 +2934,6 @@
   </script>
 
   <!-- Logika aplikasi. Naikkan angka ?v= setiap kali app.js diganti agar browser tidak memakai salinan lama. -->
-  <script src="app.js?v=1.11.0" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
+  <script src="app.js?v=1.12.0" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
 </body>
 </html>
