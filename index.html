@@ -128,7 +128,11 @@
           <label for="login-sandi-show" class="flex items-center gap-2 text-xs text-slate-600"><input id="login-sandi-show" type="checkbox" class="h-4 w-4 rounded border-slate-300">Tampilkan sandi</label>
           <div id="login-sandi-error" class="error-box hidden"></div>
           <button id="login-sandi-submit-button" type="submit" class="btn-primary w-full">Masuk</button>
-          <div class="text-center"><button id="login-lupa-sandi-button" type="button" class="text-sm font-medium text-brand-700 hover:underline">Lupa sandi?</button></div>
+          <div class="flex items-center justify-center gap-4 text-center">
+            <button id="login-lupa-sandi-button" type="button" class="text-sm font-medium text-brand-700 hover:underline">Lupa sandi?</button>
+            <span class="text-slate-300" aria-hidden="true">|</span>
+            <button id="login-daftar-button" type="button" class="text-sm font-medium text-brand-700 hover:underline">Daftar akun baru</button>
+          </div>
         </form>
         <div id="login-loading" class="mt-4 hidden items-center justify-center gap-2 text-sm text-slate-500">
           <svg id="login-loading-spinner" class="h-4 w-4 animate-spin text-brand-600" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" stroke-width="3"/></svg>
@@ -214,9 +218,9 @@
           <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10Z"/></svg>
           <span>Rujukan BK</span>
         </button>
-        <button id="nav-koordinasi" type="button" class="nav-link" data-nav-page="koordinasi" data-role="GURU_WALI,WALI_KELAS,GURU_MAPEL,KEPALA_SEKOLAH">
+        <button id="nav-koordinasi" type="button" class="nav-link" data-nav-page="koordinasi" data-role="GURU_WALI,WALI_KELAS,GURU_MAPEL,GURU_BK,KEPALA_SEKOLAH">
           <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10Z"/></svg>
-          <span>Koordinasi Walas/Ortu</span>
+          <span>Koordinasi</span>
         </button>
         <button id="nav-agenda" type="button" class="nav-link" data-nav-page="agenda" data-role="GURU_WALI,GURU_BK,KEPALA_SEKOLAH">
           <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8 15l2 2 4-4"/></svg>
@@ -293,7 +297,7 @@
           <button id="mobile-nav-pemantauan" type="button" class="nav-link" data-nav-page="pemantauan" data-role="KEPALA_SEKOLAH">Pemantauan 4 Aspek</button>
           <button id="mobile-nav-kasus" type="button" class="nav-link" data-nav-page="kasus" data-role="WALI_KELAS,GURU_BK,KEPALA_SEKOLAH">Kasus &amp; Penanganan</button>
           <button id="mobile-nav-rujukan" type="button" class="nav-link" data-nav-page="rujukan" data-role="WALI_KELAS,GURU_BK,KEPALA_SEKOLAH">Rujukan BK</button>
-          <button id="mobile-nav-koordinasi" type="button" class="nav-link" data-nav-page="koordinasi" data-role="GURU_WALI,WALI_KELAS,GURU_MAPEL,KEPALA_SEKOLAH">Koordinasi Walas/Ortu</button>
+          <button id="mobile-nav-koordinasi" type="button" class="nav-link" data-nav-page="koordinasi" data-role="GURU_WALI,WALI_KELAS,GURU_MAPEL,GURU_BK,KEPALA_SEKOLAH">Koordinasi</button>
           <button id="mobile-nav-agenda" type="button" class="nav-link" data-nav-page="agenda" data-role="GURU_WALI,GURU_BK,KEPALA_SEKOLAH">Agenda Tindak Lanjut</button>
           <button id="mobile-nav-laporan" type="button" class="nav-link" data-nav-page="laporan" data-role="GURU_WALI,KEPALA_SEKOLAH">Laporan Akhir Semester</button>
           <button id="mobile-nav-pengaturan" type="button" class="nav-link" data-nav-page="pengaturan" data-role="SUPER_ADMIN">Pengaturan</button>
@@ -339,6 +343,11 @@
              HALAMAN: DASHBOARD
              =============================================================== -->
         <section id="page-dashboard" class="app-page hidden" data-page-title="Dashboard">
+          <!-- v1.11: bilah pengajuan aktivasi akun untuk admin -->
+          <div id="dashboard-pengajuan-akun-bar" class="mb-4 hidden flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3" data-role="SUPER_ADMIN">
+            <p id="dashboard-pengajuan-akun-text" class="text-sm font-medium text-sky-900">Ada pengajuan aktivasi akun.</p>
+            <button id="dashboard-pengajuan-akun-button" type="button" class="btn-primary btn-sm">Buka Pengajuan</button>
+          </div>
           <div id="dashboard-greeting-card" class="card mb-6 flex flex-wrap items-center justify-between gap-4 p-5">
             <div id="dashboard-greeting-text">
               <p id="dashboard-greeting" class="text-lg font-semibold text-slate-800">Selamat datang</p>
@@ -622,12 +631,18 @@
                   Hanya murid yang pernah tidak mengerjakan
                 </label>
                 <button id="tugas-rekap-tampil-button" type="button" class="btn-primary">Tampilkan</button>
+                <!-- v1.11: cetak rekap tugas satu PDF untuk murid terpilih atau semua murid dampingan -->
+                <div id="tugas-rekap-cetak-group" class="ml-auto flex flex-wrap gap-2">
+                  <button id="tugas-rekap-cetak-pilih-button" type="button" class="btn-secondary" disabled>Cetak Terpilih (0)</button>
+                  <button id="tugas-rekap-cetak-semua-button" type="button" class="btn-secondary">Cetak Semua Murid</button>
+                </div>
                 <p id="tugas-rekap-periode" class="w-full text-xs text-slate-500">Kosongkan tanggal untuk melihat semester aktif.</p>
               </div>
               <div id="tugas-rekap-table-wrapper" class="card mb-4 overflow-x-auto">
                 <table id="tugas-rekap-table" class="min-w-full divide-y divide-slate-200">
                   <thead id="tugas-rekap-table-head" class="table-head">
                     <tr>
+                      <th class="w-10 px-4 py-3"><input id="tugas-rekap-pilih-semua" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-brand-600" aria-label="Pilih semua murid yang tampil"></th>
                       <th class="px-4 py-3">Murid</th>
                       <th class="px-4 py-3 text-center">Tugas</th>
                       <th class="px-4 py-3 text-center">Tepat Waktu</th>
@@ -1107,10 +1122,10 @@
         <!-- ===============================================================
              HALAMAN: KOORDINASI WALAS/ORTU
              =============================================================== -->
-        <section id="page-koordinasi" class="app-page hidden" data-page-title="Koordinasi Walas/Ortu">
+        <section id="page-koordinasi" class="app-page hidden" data-page-title="Koordinasi">
           <div id="koordinasi-tabs" class="mb-4 flex overflow-x-auto border-b border-slate-200" data-tab-group="koordinasi" role="tablist">
             <button id="koordinasi-tab-walas" type="button" class="tab-button tab-button-active" data-tab-target="koordinasi-panel-walas" role="tab">Koordinasi Wali Kelas &amp; Guru Mapel</button>
-            <button id="koordinasi-tab-ortu" type="button" class="tab-button" data-tab-target="koordinasi-panel-ortu" role="tab" data-role="GURU_WALI,KEPALA_SEKOLAH">Komunikasi Orang Tua</button>
+            <button id="koordinasi-tab-ortu" type="button" class="tab-button" data-tab-target="koordinasi-panel-ortu" role="tab" data-role="WALI_KELAS,GURU_BK,KEPALA_SEKOLAH">Komunikasi Orang Tua</button>
           </div>
 
           <div id="koordinasi-panel-walas" class="tab-panel" data-tab-group="koordinasi">
@@ -1140,14 +1155,15 @@
             <div id="koordinasi-empty-state" class="empty-state hidden">Belum ada koordinasi.</div>
           </div>
 
-          <div id="koordinasi-panel-ortu" class="tab-panel hidden" data-tab-group="koordinasi">
+          <!-- v1.11: komunikasi orang tua dicatat Wali Kelas dan Guru BK, tidak tampil untuk Guru Wali -->
+          <div id="koordinasi-panel-ortu" class="tab-panel hidden" data-tab-group="koordinasi" data-role="WALI_KELAS,GURU_BK,KEPALA_SEKOLAH">
             <div id="komunikasi-toolbar" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
               <div id="komunikasi-filter-murid-group" class="w-56">
                 <label for="komunikasi-filter-murid" class="form-label">Murid</label>
                 <select id="komunikasi-filter-murid" class="form-input"><option value="">Semua murid</option></select>
               </div>
               <div id="komunikasi-toolbar-actions" class="ml-auto flex gap-2">
-                <button id="komunikasi-add-button" type="button" class="btn-primary" data-role="GURU_WALI">+ Catat Komunikasi</button>
+                <button id="komunikasi-add-button" type="button" class="btn-primary" data-role="WALI_KELAS,GURU_BK">+ Catat Komunikasi</button>
               </div>
             </div>
             <div id="komunikasi-table-wrapper" class="card overflow-x-auto">
@@ -1156,6 +1172,7 @@
                   <tr>
                     <th class="px-4 py-3">Tanggal</th>
                     <th class="px-4 py-3">Murid</th>
+                    <th class="px-4 py-3">Pencatat</th>
                     <th class="px-4 py-3">Media</th>
                     <th class="px-4 py-3">Pihak</th>
                     <th class="px-4 py-3">Ringkasan</th>
@@ -1331,6 +1348,22 @@
                 <input id="pengguna-search-input" type="search" class="form-input" placeholder="Nama atau email">
               </div>
               <button id="pengguna-add-button" type="button" class="btn-primary">+ Tambah Pengguna</button>
+            </div>
+            <!-- v1.11: pengajuan aktivasi akun dari laman login -->
+            <div id="pengajuan-akun-panel" class="card mb-4 hidden border-sky-200 bg-sky-50 p-4">
+              <div class="mb-3 flex items-center justify-between gap-2">
+                <h3 id="pengajuan-akun-title" class="text-sm font-semibold text-sky-900">Pengajuan Aktivasi Akun <span id="pengajuan-akun-count" class="badge bg-sky-200 text-sky-900">0</span></h3>
+                <button id="pengajuan-akun-refresh-button" type="button" class="btn-secondary btn-sm">Muat Ulang</button>
+              </div>
+              <p id="pengajuan-akun-info" class="mb-3 text-xs text-sky-900">Periksa nama dan email. Tetapkan peran, lalu klik Aktifkan. Guru masuk dengan sandi yang ia buat saat mendaftar.</p>
+              <div id="pengajuan-akun-table-wrapper" class="overflow-x-auto">
+                <table id="pengajuan-akun-table" class="min-w-full divide-y divide-sky-200 text-sm">
+                  <thead id="pengajuan-akun-table-head" class="text-left text-xs uppercase text-sky-800">
+                    <tr><th class="px-3 py-2">Nama</th><th class="px-3 py-2">Email</th><th class="px-3 py-2">NIP</th><th class="px-3 py-2">Peran Diajukan</th><th class="px-3 py-2">Catatan</th><th class="px-3 py-2">Diajukan</th><th class="px-3 py-2"></th></tr>
+                  </thead>
+                  <tbody id="pengajuan-akun-table-body" class="divide-y divide-sky-100"></tbody>
+                </table>
+              </div>
             </div>
             <div id="pengajuan-sandi-panel" class="card mb-4 hidden border-amber-200 bg-amber-50 p-4">
               <div class="mb-3 flex items-center justify-between gap-2">
@@ -2033,7 +2066,7 @@
         <div class="modal-body space-y-4">
           <input id="komunikasi-form-id" type="hidden">
           <div class="grid gap-4 md:grid-cols-3">
-            <div class="md:col-span-2"><label for="komunikasi-form-murid" class="form-label">Murid <span class="text-red-600">*</span></label><select id="komunikasi-form-murid" class="form-input" required><option value="">Pilih murid dampingan</option></select></div>
+            <div class="md:col-span-2"><label for="komunikasi-form-murid" class="form-label">Murid <span class="text-red-600">*</span></label><select id="komunikasi-form-murid" class="form-input" required><option value="">Pilih murid</option></select></div>
             <div><label for="komunikasi-form-tanggal" class="form-label">Tanggal <span class="text-red-600">*</span></label><input id="komunikasi-form-tanggal" type="date" class="form-input" required></div>
             <div><label for="komunikasi-form-media" class="form-label">Media <span class="text-red-600">*</span></label><select id="komunikasi-form-media" class="form-input" required><option value="">Pilih media</option></select></div>
             <div class="md:col-span-2"><label for="komunikasi-form-pihak" class="form-label">Pihak yang Dihubungi <span class="text-red-600">*</span></label><input id="komunikasi-form-pihak" type="text" maxlength="200" class="form-input" placeholder="Contoh: Ibu kandung" required></div>
@@ -2557,6 +2590,116 @@
   </div>
 
   <!-- Lupa sandi: pengajuan ke admin -->
+  <!-- v1.11: pendaftaran akun mandiri dari laman login -->
+  <div id="modal-daftar-akun" class="modal hidden items-center" role="dialog" aria-modal="true" aria-labelledby="daftar-akun-title">
+    <div class="modal-panel max-w-lg">
+      <div class="modal-header">
+        <h3 id="daftar-akun-title" class="text-lg font-semibold">Daftar Akun Baru</h3>
+        <button id="modal-daftar-akun-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-daftar-akun" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="daftar-akun-form" novalidate>
+        <div class="modal-body space-y-4">
+          <p id="daftar-akun-info" class="text-sm text-slate-600">Akun bisa dipakai setelah diaktifkan admin sekolah. Gunakan email belajar.id Anda.</p>
+          <div><label for="daftar-akun-nama" class="form-label">Nama Lengkap <span class="text-red-600">*</span></label><input id="daftar-akun-nama" type="text" maxlength="120" class="form-input" autocomplete="name"></div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div><label for="daftar-akun-email" class="form-label">Email <span class="text-red-600">*</span></label><input id="daftar-akun-email" type="email" maxlength="200" class="form-input" autocomplete="username" spellcheck="false" placeholder="nama@guru.sma.belajar.id"></div>
+            <div><label for="daftar-akun-nip" class="form-label">NIP</label><input id="daftar-akun-nip" type="text" maxlength="40" class="form-input" placeholder="Opsional"></div>
+          </div>
+          <fieldset id="daftar-akun-peran-group">
+            <legend class="form-label">Peran yang Diajukan</legend>
+            <div class="grid grid-cols-2 gap-2 text-sm">
+              <label for="daftar-akun-peran-GURU_WALI" class="flex items-center gap-2"><input id="daftar-akun-peran-GURU_WALI" type="checkbox" value="GURU_WALI" class="h-4 w-4 rounded border-slate-300" data-daftar-peran>Guru Wali</label>
+              <label for="daftar-akun-peran-WALI_KELAS" class="flex items-center gap-2"><input id="daftar-akun-peran-WALI_KELAS" type="checkbox" value="WALI_KELAS" class="h-4 w-4 rounded border-slate-300" data-daftar-peran>Wali Kelas</label>
+              <label for="daftar-akun-peran-GURU_BK" class="flex items-center gap-2"><input id="daftar-akun-peran-GURU_BK" type="checkbox" value="GURU_BK" class="h-4 w-4 rounded border-slate-300" data-daftar-peran>Guru BK</label>
+              <label for="daftar-akun-peran-GURU_MAPEL" class="flex items-center gap-2"><input id="daftar-akun-peran-GURU_MAPEL" type="checkbox" value="GURU_MAPEL" class="h-4 w-4 rounded border-slate-300" data-daftar-peran>Guru Mapel</label>
+            </div>
+            <p id="daftar-akun-peran-hint" class="form-hint">Admin yang menetapkan peran akhir saat aktivasi.</p>
+          </fieldset>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div><label for="daftar-akun-sandi" class="form-label">Sandi <span class="text-red-600">*</span></label><input id="daftar-akun-sandi" type="password" minlength="8" maxlength="128" class="form-input" autocomplete="new-password"></div>
+            <div><label for="daftar-akun-konfirmasi" class="form-label">Ulangi Sandi <span class="text-red-600">*</span></label><input id="daftar-akun-konfirmasi" type="password" minlength="8" maxlength="128" class="form-input" autocomplete="new-password"></div>
+          </div>
+          <label for="daftar-akun-show" class="flex items-center gap-2 text-xs text-slate-600"><input id="daftar-akun-show" type="checkbox" class="h-4 w-4 rounded border-slate-300">Tampilkan sandi</label>
+          <p id="daftar-akun-sandi-hint" class="form-hint">Minimal 8 karakter dan tidak sama dengan email.</p>
+          <div><label for="daftar-akun-catatan" class="form-label">Catatan untuk admin</label><textarea id="daftar-akun-catatan" rows="2" maxlength="300" class="form-input" placeholder="Contoh: guru Matematika kelas XII."></textarea></div>
+          <div id="daftar-akun-error" class="error-box hidden"></div>
+          <div id="daftar-akun-sukses" class="info-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="daftar-akun-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-daftar-akun">Batal</button>
+          <button id="daftar-akun-save-button" type="submit" class="btn-primary">Kirim Pendaftaran</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- v1.11: admin mengaktifkan akun dan menetapkan peran -->
+  <div id="modal-aktivasi-akun" class="modal hidden items-center" role="dialog" aria-modal="true" aria-labelledby="aktivasi-akun-title">
+    <div class="modal-panel max-w-lg">
+      <div class="modal-header">
+        <h3 id="aktivasi-akun-title" class="text-lg font-semibold">Aktifkan Akun</h3>
+        <button id="modal-aktivasi-akun-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-aktivasi-akun" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="aktivasi-akun-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="aktivasi-akun-id" type="hidden">
+          <p id="aktivasi-akun-email" class="text-sm font-medium text-slate-800">-</p>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div><label for="aktivasi-akun-nama" class="form-label">Nama <span class="text-red-600">*</span></label><input id="aktivasi-akun-nama" type="text" maxlength="120" class="form-input"></div>
+            <div><label for="aktivasi-akun-nip" class="form-label">NIP</label><input id="aktivasi-akun-nip" type="text" maxlength="40" class="form-input"></div>
+          </div>
+          <fieldset id="aktivasi-akun-peran-group">
+            <legend class="form-label">Peran <span class="text-red-600">*</span></legend>
+            <div class="grid grid-cols-2 gap-2 text-sm">
+              <label for="aktivasi-akun-peran-GURU_WALI" class="flex items-center gap-2"><input id="aktivasi-akun-peran-GURU_WALI" type="checkbox" value="GURU_WALI" class="h-4 w-4 rounded border-slate-300" data-aktivasi-peran>Guru Wali</label>
+              <label for="aktivasi-akun-peran-WALI_KELAS" class="flex items-center gap-2"><input id="aktivasi-akun-peran-WALI_KELAS" type="checkbox" value="WALI_KELAS" class="h-4 w-4 rounded border-slate-300" data-aktivasi-peran>Wali Kelas</label>
+              <label for="aktivasi-akun-peran-GURU_BK" class="flex items-center gap-2"><input id="aktivasi-akun-peran-GURU_BK" type="checkbox" value="GURU_BK" class="h-4 w-4 rounded border-slate-300" data-aktivasi-peran>Guru BK</label>
+              <label for="aktivasi-akun-peran-GURU_MAPEL" class="flex items-center gap-2"><input id="aktivasi-akun-peran-GURU_MAPEL" type="checkbox" value="GURU_MAPEL" class="h-4 w-4 rounded border-slate-300" data-aktivasi-peran>Guru Mapel</label>
+              <label for="aktivasi-akun-peran-KEPALA_SEKOLAH" class="flex items-center gap-2"><input id="aktivasi-akun-peran-KEPALA_SEKOLAH" type="checkbox" value="KEPALA_SEKOLAH" class="h-4 w-4 rounded border-slate-300" data-aktivasi-peran>Kepala Sekolah</label>
+              <label for="aktivasi-akun-peran-WAKAKUR" class="flex items-center gap-2"><input id="aktivasi-akun-peran-WAKAKUR" type="checkbox" value="WAKAKUR" class="h-4 w-4 rounded border-slate-300" data-aktivasi-peran>Wakakur (hanya baca)</label>
+              <label for="aktivasi-akun-peran-SUPER_ADMIN" class="flex items-center gap-2"><input id="aktivasi-akun-peran-SUPER_ADMIN" type="checkbox" value="SUPER_ADMIN" class="h-4 w-4 rounded border-slate-300" data-aktivasi-peran>Super Admin</label>
+            </div>
+          </fieldset>
+          <p id="aktivasi-akun-diajukan" class="text-xs text-slate-500"></p>
+          <div id="aktivasi-akun-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="aktivasi-akun-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-aktivasi-akun">Batal</button>
+          <button id="aktivasi-akun-save-button" type="submit" class="btn-success">Aktifkan Akun</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- v1.11: admin menolak pengajuan akun dengan alasan -->
+  <div id="modal-tolak-akun" class="modal hidden items-center" role="dialog" aria-modal="true" aria-labelledby="tolak-akun-title">
+    <div class="modal-panel max-w-md">
+      <div class="modal-header">
+        <h3 id="tolak-akun-title" class="text-lg font-semibold">Tolak Pengajuan Akun</h3>
+        <button id="modal-tolak-akun-close-button" type="button" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100" data-close-modal="modal-tolak-akun" aria-label="Tutup">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="tolak-akun-form" novalidate>
+        <div class="modal-body space-y-4">
+          <input id="tolak-akun-id" type="hidden">
+          <p id="tolak-akun-untuk" class="text-sm text-slate-700">-</p>
+          <div><label for="tolak-akun-alasan" class="form-label">Alasan penolakan</label><textarea id="tolak-akun-alasan" rows="3" maxlength="300" class="form-input" placeholder="Contoh: bukan guru SMA IT Al Ittihad."></textarea></div>
+          <p id="tolak-akun-hint" class="form-hint">Alasan tampil saat pendaftar mencoba masuk.</p>
+          <div id="tolak-akun-error" class="error-box hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="tolak-akun-cancel-button" type="button" class="btn-secondary" data-close-modal="modal-tolak-akun">Batal</button>
+          <button id="tolak-akun-save-button" type="submit" class="btn-danger">Tolak Pengajuan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="modal-lupa-sandi" class="modal hidden items-center" role="dialog" aria-modal="true" aria-labelledby="lupa-sandi-title">
     <div class="modal-panel max-w-md">
       <div class="modal-header">
@@ -2755,6 +2898,6 @@
   </script>
 
   <!-- Logika aplikasi. Naikkan angka ?v= setiap kali app.js diganti agar browser tidak memakai salinan lama. -->
-  <script src="app.js?v=1.10.0" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
+  <script src="app.js?v=1.11.0" defer onerror="window.SIWALI_APP_FAIL && window.SIWALI_APP_FAIL('Berkas app.js tidak ditemukan di server. Unggah app.js ke folder yang sama dengan index.html.')"></script>
 </body>
 </html>
