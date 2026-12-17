@@ -21,6 +21,9 @@
  *  v1.6: Jurnal Tugas Siswa. Guru Wali memberi tugas harian dan
  *        mencentang murid yang sudah mengerjakan. Murid yang belum
  *        mengerjakan ditembuskan ke Wali Kelas untuk ditindaklanjuti.
+ *  v1.6.1: Semua templat dan daftar sandi diunduh sebagai .xlsx asli
+ *        (satu informasi satu sel). Peran pengguna diisi per kolom.
+ *        Contoh email memakai guru.sma.belajar.id.
  *  Pasangan: index.html (v1.3) dan Code.gs v1.3.0 (backend)
  *
  *  Ringkasan alur
@@ -495,7 +498,7 @@
     document.title = namaAplikasi + ' · ' + namaSekolah;
     if (b.ALLOWED_DOMAIN) {
       var emailInput = byId('login-sandi-email');
-      if (emailInput) emailInput.placeholder = 'nama@guru.smp.' + b.ALLOWED_DOMAIN;
+      if (emailInput) emailInput.placeholder = 'nama@guru.sma.' + b.ALLOWED_DOMAIN;
     }
   }
 
@@ -2157,21 +2160,13 @@
 
   function downloadImportTemplate() {
     var cols = importColumns();
-    var contoh = cols.map(function (c) {
-      var sample = { nis: '2026001', nama: 'Nama Murid', jenisKelamin: 'L', tanggalLahir: '2010-05-17', kelas: 'X-1', status: 'AKTIF', persetujuanOrtu: 'BELUM' };
-      return sample[c] || '';
-    });
-    var csv = cols.join(';') + '\n' + contoh.join(';') + '\n';
-    var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = 'template-impor-murid.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    var sample = { nis: '2026001', nama: 'Nama Murid', jenisKelamin: 'L', tanggalLahir: '2010-05-17', kelas: 'X-1', status: 'AKTIF', persetujuanOrtu: 'BELUM' };
+    unduhXlsx('templat-impor-murid.xlsx', [{
+      nama: 'Data', judul: cols, wajib: [cols.indexOf('nis'), cols.indexOf('nama')],
+      baris: [cols.map(function (c) { return sample[c] || ''; })]
+    }]);
   }
+
 
   /** Parser CSV sederhana dengan dukungan tanda kutip. Pemisah koma atau titik koma. */
   function parseCsv(text) {
@@ -2283,13 +2278,28 @@
     var f = e.target.files && e.target.files[0];
     if (!f) return;
     var reader = new FileReader();
+    var xlsx = /\.xlsx$/i.test(f.name);
     reader.onload = function () {
-      byId('murid-import-textarea').value = String(reader.result || '');
-      refreshImportPreview();
+      if (!xlsx) {
+        byId('murid-import-textarea').value = String(reader.result || '');
+        refreshImportPreview();
+        return;
+      }
+      // .xlsx diubah ke teks berpemisah titik koma agar bisa dipratinjau di kotak teks.
+      bacaXlsx(reader.result).then(function (grid) {
+        byId('murid-import-textarea').value = grid.map(function (r) {
+          return r.map(function (v) {
+            var t = String(v === null || v === undefined ? '' : v);
+            return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+          }).join(';');
+        }).join('\n');
+        refreshImportPreview();
+      }, function (err) { showError('murid-import-error', err.message || 'Berkas gagal dibaca.'); });
     };
-    reader.onerror = function () { showError('murid-import-error', 'Berkas CSV gagal dibaca.'); };
-    reader.readAsText(f, 'utf-8');
+    reader.onerror = function () { showError('murid-import-error', 'Berkas gagal dibaca.'); };
+    if (xlsx) reader.readAsArrayBuffer(f); else reader.readAsText(f, 'utf-8');
   }
+
 
   function submitMuridImport() {
     refreshImportPreview();
@@ -2333,14 +2343,19 @@
     PENGGUNA: {
       kolom: ['email', 'nama', 'nip', 'peran', 'sandi'],
       wajib: ['email', 'nama', 'peran'],
+      // Templat: satu kolom per peran, isi "Ya" pada peran yang dimiliki.
+      templatJudul: ['email', 'nama', 'nip', 'Guru Wali', 'Wali Kelas', 'Guru BK', 'Guru Mapel', 'Kepala Sekolah', 'Super Admin', 'sandi'],
+      templatWajib: [0, 1],
+      templatPilihan: { 3: ['Ya'], 4: ['Ya'], 5: ['Ya'], 6: ['Ya'], 7: ['Ya'], 8: ['Ya'] },
+      templatLebar: [34, 30, 22, 11, 11, 10, 12, 15, 12, 16],
       contoh: [
-        ['budi@guru.sma.belajar.id', 'Budi Santoso, S.Pd.', '198701012010011001', 'GURU_WALI|WALI_KELAS', ''],
-        ['sari@guru.sma.belajar.id', 'Sari Dewi, S.Pd.', '', 'GURU_WALI|GURU_MAPEL', '']
+        ['budi@guru.sma.belajar.id', 'Budi Santoso, S.Pd.', '198701012010011001', 'Ya', 'Ya', '', '', '', '', ''],
+        ['sari@guru.sma.belajar.id', 'Sari Dewi, S.Pd.', '', 'Ya', '', '', 'Ya', '', '', '']
       ],
       aksi: 'admin.user.importBatch',
       ukuran: 20,
-      petunjuk: 'Satu baris satu guru. Kolom <b>peran</b> boleh lebih dari satu, pisahkan dengan tanda | . ' +
-        'Pilihan: SUPER_ADMIN, GURU_WALI, WALI_KELAS, GURU_BK, GURU_MAPEL, KEPALA_SEKOLAH. ' +
+      petunjuk: 'Satu baris satu guru. Peran diisi per kolom: tulis <b>Ya</b> di kolom Guru Wali, Wali Kelas, Guru BK, Guru Mapel, ' +
+        'Kepala Sekolah, atau Super Admin. Satu guru boleh punya beberapa peran. ' +
         'Kolom <b>sandi</b> boleh kosong. Pengguna baru tanpa sandi diberi sandi acak, lalu Anda bisa mengunduh daftarnya. ' +
         'Email yang sudah ada akan diperbarui. Sandinya tidak berubah bila kolom sandi kosong.'
     },
@@ -2361,7 +2376,7 @@
       ukuran: 100,
       petunjuk: 'Satu baris satu murid. Kolom wajib: <b>nis</b> dan <b>nama</b>. Kolom <b>kelas</b> harus sama persis dengan nama kelas, misalnya X-1. ' +
         'NIS yang sudah ada akan diperbarui. Kolom lain boleh kosong dan dilengkapi Guru Wali nanti. ' +
-        'Format kolom NIS dan NISN sebagai Teks di Excel agar angka nol di depan tidak hilang.'
+        'Semua kolom di templat sudah berformat Teks, jadi angka nol di depan NIS dan NISN tidak hilang.'
     },
     PENUGASAN: {
       kolom: ['guruWaliEmail', 'nis', 'kelas'],
@@ -2382,6 +2397,16 @@
     namalengkap: 'nama', namakelas: 'nama', namamurid: 'nama', namasiswa: 'nama', namaguru: 'nama',
     rombel: 'kelas', kelasrombel: 'kelas', lp: 'jenisKelamin', jk: 'jenisKelamin'
   };
+
+  /** Kolom peran di templat pengguna (satu kolom satu peran). */
+  var KOLOM_PERAN = {
+    guruwali: 'GURU_WALI', walikelas: 'WALI_KELAS', gurubk: 'GURU_BK', gurumapel: 'GURU_MAPEL',
+    kepalasekolah: 'KEPALA_SEKOLAH', kepsek: 'KEPALA_SEKOLAH', superadmin: 'SUPER_ADMIN', admin: 'SUPER_ADMIN'
+  };
+
+  function nilaiYa(v) {
+    return /^(ya|y|yes|1|x|v|✓|✔|true|benar)$/i.test(String(v || '').trim());
+  }
 
   function kunciKolom(teks) {
     return String(teks || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -2552,18 +2577,171 @@
     if (pet) {
       var jenis = jenisImpor();
       pet.innerHTML = IMPOR_JENIS[jenis].petunjuk + '<br><span class="text-xs text-slate-500">Kolom: ' +
-        escapeHtml(kolomImpor(jenis).join(', ')) + '. Wajib: ' + escapeHtml(IMPOR_JENIS[jenis].wajib.join(', ')) + '.</span>';
+        escapeHtml((IMPOR_JENIS[jenis].templatJudul || kolomImpor(jenis)).join(', ')) + '. Wajib: ' +
+        escapeHtml(jenis === 'PENGGUNA' ? 'email, nama, dan minimal satu peran' : IMPOR_JENIS[jenis].wajib.join(', ')) + '.</span>';
     }
   }
 
-  function unduhCsv(namaFile, baris) {
-    var csv = baris.map(function (r) {
-      return r.map(function (v) {
-        var t = String(v === null || v === undefined ? '' : v);
-        return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
-      }).join(';');
-    }).join('\r\n') + '\r\n';
-    var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+  /* --- Penulis .xlsx tanpa pustaka luar (v1.6.1) ---
+   * Templat diunduh sebagai tabel Excel asli: satu informasi satu sel.
+   * Format mengikuti Office Open XML (ECMA-376). Arsip ZIP tanpa kompresi. */
+
+  var CRC_TABEL = null;
+
+  function crc32(bytes) {
+    if (!CRC_TABEL) {
+      CRC_TABEL = [];
+      for (var n = 0; n < 256; n++) {
+        var c = n;
+        for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        CRC_TABEL[n] = c >>> 0;
+      }
+    }
+    var crc = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) crc = CRC_TABEL[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  /** Arsip ZIP metode STORE. berkas: [{ nama, isi (teks) }] → Uint8Array. */
+  function buatZip(berkas) {
+    var enc = new TextEncoder();
+    var bagian = [];
+    var pusat = [];
+    var offset = 0;
+    var d = new Date();
+    var waktu = (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2);
+    var tanggal = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    var tulis16 = function (arr, v) { arr.push(v & 0xFF, (v >>> 8) & 0xFF); };
+    var tulis32 = function (arr, v) { arr.push(v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF); };
+    berkas.forEach(function (f) {
+      var nama = enc.encode(f.nama);
+      var data = enc.encode(f.isi);
+      var crc = crc32(data);
+      var h = [];
+      tulis32(h, 0x04034b50); tulis16(h, 20); tulis16(h, 0x0800); tulis16(h, 0); tulis16(h, waktu); tulis16(h, tanggal);
+      tulis32(h, crc); tulis32(h, data.length); tulis32(h, data.length); tulis16(h, nama.length); tulis16(h, 0);
+      var c = [];
+      tulis32(c, 0x02014b50); tulis16(c, 20); tulis16(c, 20); tulis16(c, 0x0800); tulis16(c, 0); tulis16(c, waktu); tulis16(c, tanggal);
+      tulis32(c, crc); tulis32(c, data.length); tulis32(c, data.length); tulis16(c, nama.length); tulis16(c, 0); tulis16(c, 0);
+      tulis16(c, 0); tulis16(c, 0); tulis32(c, 0); tulis32(c, offset);
+      bagian.push(new Uint8Array(h), nama, data);
+      pusat.push(new Uint8Array(c), nama);
+      offset += h.length + nama.length + data.length;
+    });
+    var ukuranPusat = pusat.reduce(function (s, b) { return s + b.length; }, 0);
+    var e = [];
+    tulis32(e, 0x06054b50); tulis16(e, 0); tulis16(e, 0); tulis16(e, berkas.length); tulis16(e, berkas.length);
+    tulis32(e, ukuranPusat); tulis32(e, offset); tulis16(e, 0);
+    var semua = bagian.concat(pusat, [new Uint8Array(e)]);
+    var total = semua.reduce(function (s, b) { return s + b.length; }, 0);
+    var out = new Uint8Array(total);
+    var o = 0;
+    semua.forEach(function (b) { out.set(b, o); o += b.length; });
+    return out;
+  }
+
+  function xmlEsc(v) {
+    return String(v === null || v === undefined ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  }
+
+  function hurufKolom(i) {
+    var s = '';
+    i += 1;
+    while (i > 0) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); }
+    return s;
+  }
+
+  /**
+   * Satu sheet: { nama, judul:[...], baris:[[...]], wajib:[indeks], lebar:[angka], pilihan:{indeks:[opsi]}, petunjuk:true }
+   * Semua sel berformat Teks agar NIS/NISN/NIP dengan nol di depan tetap utuh.
+   */
+  function xmlSheet(sh) {
+    var gaya = { judul: 1, wajib: 2, teks: 3, petunjuk: 4, petunjukJudul: 5 };
+    var kolom = sh.judul.length;
+    var cols = '<cols>' + sh.judul.map(function (j, i) {
+      var w = (sh.lebar && sh.lebar[i]) || Math.max(14, String(j).length + 4);
+      return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1" style="' + (sh.petunjuk ? gaya.petunjuk : gaya.teks) + '"/>';
+    }).join('') + '</cols>';
+    var sel = function (ref, nilai, s) {
+      return '<c r="' + ref + '" s="' + s + '" t="inlineStr"><is><t xml:space="preserve">' + xmlEsc(nilai) + '</t></is></c>';
+    };
+    var rows = [];
+    rows.push('<row r="1">' + sh.judul.map(function (j, i) {
+      var s = sh.petunjuk ? gaya.petunjukJudul : ((sh.wajib || []).indexOf(i) !== -1 ? gaya.wajib : gaya.judul);
+      return sel(hurufKolom(i) + '1', j, s);
+    }).join('') + '</row>');
+    (sh.baris || []).forEach(function (r, ri) {
+      var no = ri + 2;
+      rows.push('<row r="' + no + '">' + r.map(function (v, i) {
+        return (v === '' || v === null || v === undefined) ? '' : sel(hurufKolom(i) + no, v, sh.petunjuk ? gaya.petunjuk : gaya.teks);
+      }).join('') + '</row>');
+    });
+    var views = sh.petunjuk ? '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
+      : '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>';
+    var validasi = '';
+    var kunci = Object.keys(sh.pilihan || {});
+    if (kunci.length) {
+      validasi = '<dataValidations count="' + kunci.length + '">' + kunci.map(function (i) {
+        var L = hurufKolom(Number(i));
+        return '<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="' + L + '2:' + L + '1000">' +
+          '<formula1>"' + xmlEsc(sh.pilihan[i].join(',')) + '"</formula1></dataValidation>';
+      }).join('') + '</dataValidations>';
+    }
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<dimension ref="A1:' + hurufKolom(kolom - 1) + Math.max(1, rows.length) + '"/>' + views +
+      '<sheetFormatPr defaultRowHeight="15"/>' + cols + '<sheetData>' + rows.join('') + '</sheetData>' + validasi +
+      '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
+  }
+
+  /** Membuat berkas .xlsx dari daftar sheet. */
+  function buatXlsx(sheets) {
+    var ns = 'http://schemas.openxmlformats.org';
+    var head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    var berkas = [
+      { nama: '[Content_Types].xml', isi: head + '<Types xmlns="' + ns + '/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        sheets.map(function (s, i) {
+          return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+        }).join('') + '</Types>' },
+      { nama: '_rels/.rels', isi: head + '<Relationships xmlns="' + ns + '/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="' + ns + '/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+      { nama: 'xl/workbook.xml', isi: head + '<workbook xmlns="' + ns + '/spreadsheetml/2006/main" xmlns:r="' + ns + '/officeDocument/2006/relationships"><sheets>' +
+        sheets.map(function (s, i) {
+          return '<sheet name="' + xmlEsc(s.nama) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
+        }).join('') + '</sheets></workbook>' },
+      { nama: 'xl/_rels/workbook.xml.rels', isi: head + '<Relationships xmlns="' + ns + '/package/2006/relationships">' +
+        sheets.map(function (s, i) {
+          return '<Relationship Id="rId' + (i + 1) + '" Type="' + ns + '/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
+        }).join('') +
+        '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + ns + '/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+      { nama: 'xl/styles.xml', isi: head + '<styleSheet xmlns="' + ns + '/spreadsheetml/2006/main">' +
+        '<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="13"/><name val="Calibri"/></font></fonts>' +
+        '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+        '<fill><patternFill patternType="solid"><fgColor rgb="FFDCFCE7"/><bgColor indexed="64"/></patternFill></fill>' +
+        '<fill><patternFill patternType="solid"><fgColor rgb="FFFDE68A"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+        '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
+        '<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border></borders>' +
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+        '<cellXfs count="6">' +
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+        '<xf numFmtId="49" fontId="1" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>' +
+        '<xf numFmtId="49" fontId="1" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>' +
+        '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>' +
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>' +
+        '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+        '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
+    ];
+    sheets.forEach(function (s, i) { berkas.push({ nama: 'xl/worksheets/sheet' + (i + 1) + '.xml', isi: xmlSheet(s) }); });
+    return buatZip(berkas);
+  }
+
+  function unduhXlsx(namaFile, sheets) {
+    var blob = new Blob([buatXlsx(sheets)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
@@ -2574,17 +2752,48 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
   }
 
+  /** Sheet "Petunjuk" berisi satu kalimat per baris. */
+  function sheetPetunjuk(judul, kalimat) {
+    return { nama: 'Petunjuk', judul: [judul], baris: kalimat.map(function (k) { return [k]; }), lebar: [110], petunjuk: true };
+  }
+
+
   function unduhTemplatImpor() {
     var jenis = jenisImpor();
+    var def = IMPOR_JENIS[jenis];
+    var urut = { PENGGUNA: '1', KELAS: '2', MURID: '3', PENUGASAN: '4' }[jenis];
+    var data;
     if (jenis === 'MURID') {
       var cols = importColumns();
-      var sample = { nis: '2026001', nama: 'Nama Murid', jenisKelamin: 'L', tanggalLahir: '2010-05-17', kelas: 'X-1', status: 'AKTIF', persetujuanOrtu: 'BELUM' };
-      unduhCsv('templat-impor-murid.csv', [cols, cols.map(function (c) { return sample[c] || ''; })]);
-      return;
+      var sample = [
+        { nis: '2026001', nisn: '0101234567', nama: 'Ahmad Fauzan', jenisKelamin: 'L', tempatLahir: 'Pekanbaru', tanggalLahir: '2010-05-17', agama: 'Islam', kelas: 'X-1', status: 'AKTIF', persetujuanOrtu: 'BELUM' },
+        { nis: '2026002', nisn: '0101234568', nama: 'Aisyah Putri', jenisKelamin: 'P', tempatLahir: 'Pekanbaru', tanggalLahir: '2010-08-02', agama: 'Islam', kelas: 'X-2', status: 'AKTIF', persetujuanOrtu: 'BELUM' }
+      ];
+      var pilihan = {};
+      var ijk = cols.indexOf('jenisKelamin');
+      if (ijk !== -1) pilihan[ijk] = ['L', 'P'];
+      data = {
+        nama: 'Data', judul: cols, wajib: [cols.indexOf('nis'), cols.indexOf('nama')], pilihan: pilihan,
+        baris: sample.map(function (s) { return cols.map(function (c) { return s[c] || ''; }); })
+      };
+    } else {
+      data = {
+        nama: 'Data', judul: def.templatJudul || def.kolom,
+        wajib: def.templatWajib || def.wajib.map(function (k) { return def.kolom.indexOf(k); }),
+        pilihan: def.templatPilihan || (jenis === 'KELAS' ? { 1: ['10', '11', '12'] } : {}),
+        lebar: def.templatLebar || null, baris: def.contoh
+      };
     }
-    var def = IMPOR_JENIS[jenis];
-    unduhCsv('templat-impor-' + jenis.toLowerCase() + '.csv', [def.kolom].concat(def.contoh));
+    var petunjuk = [
+      'Isi data mulai baris 2 pada sheet "Data". Satu sel untuk satu informasi.',
+      'Jangan mengubah baris judul. Judul berwarna kuning wajib diisi.',
+      'Hapus dua baris contoh sebelum mengunggah.',
+      'Unggah berkas ini di SI-WALI: Pengaturan > Impor Data.',
+      String(def.petunjuk).replace(/<[^>]+>/g, '')
+    ];
+    unduhXlsx(urut + '-templat-impor-' + jenis.toLowerCase() + '.xlsx', [data, sheetPetunjuk('TEMPLAT IMPOR ' + jenis + ' (urutan ' + urut + ')', petunjuk)]);
   }
+
 
   /** Grid berkas menjadi objek sesuai kolom jenis impor. */
   function barisImporDariGrid(jenis, grid) {
@@ -2594,23 +2803,36 @@
     var peta = {};
     def.kolom.forEach(function (k) { peta[kunciKolom(k)] = k; });
     var dipakai = {};
+    var adaKolomPeran = false;
     var header = grid[0].map(function (h) {
       var k = kunciKolom(h);
+      if (jenis === 'PENGGUNA' && KOLOM_PERAN[k] && !dipakai['@' + KOLOM_PERAN[k]]) {
+        dipakai['@' + KOLOM_PERAN[k]] = true;
+        adaKolomPeran = true;
+        return '@' + KOLOM_PERAN[k];
+      }
       var key = peta[k] || (ALIAS_KOLOM[k] && def.kolom.indexOf(ALIAS_KOLOM[k]) !== -1 ? ALIAS_KOLOM[k] : '');
       if (!key || dipakai[key]) return '';
       dipakai[key] = true;
       return key;
     });
-    var hilang = def.wajib.filter(function (k) { return header.indexOf(k) === -1; });
+    var hilang = def.wajib.filter(function (k) { return header.indexOf(k) === -1 && !(k === 'peran' && adaKolomPeran); });
     if (hilang.length) return { rows: [], error: 'Kolom wajib tidak ada di baris judul: ' + hilang.join(', ') + '. Unduh templat untuk contoh.' };
     var rows = grid.slice(1).map(function (cells) {
       var obj = {};
+      var peran = [];
       header.forEach(function (key, idx) {
         if (!key) return;
         var v = String(cells[idx] === undefined ? '' : cells[idx]).trim();
+        if (key.charAt(0) === '@') {
+          if (nilaiYa(v)) peran.push(key.slice(1));
+          return;
+        }
         if (/email/i.test(key)) v = v.toLowerCase();
         obj[key] = v;
       });
+      if (peran.length) obj.peran = (obj.peran ? obj.peran.split(/[|,;\/]/).map(function (x) { return x.trim(); }).filter(String) : [])
+        .concat(peran).filter(function (x, i, arr) { return arr.indexOf(x) === i; }).join('|');
       return obj;
     });
     var kosong = [];
@@ -2751,11 +2973,13 @@
 
   function unduhDaftarSandi() {
     if (!State.impor.sandiBaru.length) return;
-    unduhCsv('sandi-sementara-siwali.csv', [['nama', 'email', 'sandi sementara']].concat(State.impor.sandiBaru.map(function (x) {
-      return [x.nama, x.email, x.sandi];
-    })));
+    unduhXlsx('sandi-sementara-siwali.xlsx', [{
+      nama: 'Sandi', judul: ['nama', 'email', 'sandi sementara'], lebar: [32, 36, 20],
+      baris: State.impor.sandiBaru.map(function (x) { return [x.nama, x.email, x.sandi]; })
+    }]);
     toast('Bagikan sandi secara pribadi. Hapus berkas ini setelah semua guru masuk.', 'info');
   }
+
 
   /* -------------------------------------------------------------------
    * 16B. PERWALIAN KELAS (v1.5)
@@ -5229,7 +5453,7 @@
       var cb = byId('pengguna-form-role-' + r);
       if (cb) cb.checked = roles.indexOf(r) !== -1;
     });
-    if (!u && State.branding && State.branding.ALLOWED_DOMAIN) emailEl.placeholder = 'nama@guru.smp.' + State.branding.ALLOWED_DOMAIN;
+    if (!u && State.branding && State.branding.ALLOWED_DOMAIN) emailEl.placeholder = 'nama@guru.sma.' + State.branding.ALLOWED_DOMAIN;
     setValue('pengguna-form-sandi', '');
     var diriSendiri = !!(u && State.user && u.email === State.user.email);
     var sandiInput = byId('pengguna-form-sandi');
@@ -5276,7 +5500,7 @@
     var domain = State.branding && String(State.branding.ALLOWED_DOMAIN || '').toLowerCase();
     var host = payload.email.split('@')[1] || '';
     if (domain && host !== domain && host.slice(-(domain.length + 1)) !== '.' + domain) {
-      showError('pengguna-form-error', 'Email harus berdomain @' + domain + ' atau subdomainnya, misalnya @guru.smp.' + domain + '.');
+      showError('pengguna-form-error', 'Email harus berdomain @' + domain + ' atau subdomainnya, misalnya @guru.sma.' + domain + '.');
       return;
     }
     if (!penggunaLama && !sandiBaru) {
